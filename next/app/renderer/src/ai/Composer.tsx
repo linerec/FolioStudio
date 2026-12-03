@@ -10,7 +10,7 @@ function appendChips(existing:Chip[], additions:Chip[]) {
   const keys=new Set(existing.map(key));
   return [...existing,...additions.filter(c=>{const k=key(c);if(keys.has(k))return false;keys.add(k);return true;})];
 }
-export function Composer({ask,consumed,path,sessionId,send,command,references,error,disabled,draft}:{ask?:Ask;consumed:(a:Ask)=>void;path?:string;draft:{text:string}|null;sessionId:string;send:(text:string,attachments:Fields[])=>Promise<void>;command:(name:string)=>Promise<void>;
+export function Composer({ask,consumed,path,sessionId,send,command,references,error,disabled,draft,pickRegion}:{pickRegion:()=>void;ask?:Ask;consumed:(a:Ask)=>void;path?:string;draft:{text:string}|null;sessionId:string;send:(text:string,attachments:Fields[])=>Promise<void>;command:(name:string)=>Promise<void>;
   references:()=>Promise<Reference[]>;error:(s:string)=>void;disabled:boolean}) {
   const [value,setValue]=useState(''), [chips,setChips]=useState<Chip[]>([]), [options,setOptions]=useState<Reference[]>([]);
   useSampleDraft(path,value,setValue);
@@ -76,10 +76,10 @@ export function Composer({ask,consumed,path,sessionId,send,command,references,er
     }catch(e){error(String(e));}finally{setBusy(false);}
   }
   return <div className="ai-compose" data-session-id={sessionId}>
-    {!!chips.length && <div className="ai-chips">{chips.map((chip,i)=><span key={i} data-kind={String(chip.spec.kind)}>
+    <div className="ai-chips"><button type="button" disabled={!path} onClick={e=>{e.currentTarget.focus();pickRegion();}} title={tr('지면에서 Shift+Q로도 영역을 고를 수 있습니다.')}>{tr('영역 고르기')}</button>{chips.map((chip,i)=><span key={i} data-kind={String(chip.spec.kind)}>
       <button type="button" title={chip.snapshot?.objects?.map(o=>o.name||o.id).join('\n')}
         onMouseEnter={()=>point(chip)} onMouseLeave={()=>path&&markDocument(path,[])} onClick={()=>point(chip,true)}>{chip.thumbnail?.startsWith('data:image/png;base64,') && <img src={chip.thumbnail} alt=""/>}{chip.label}</button>
-      <button aria-label={tr('첨부 제거')} onClick={()=>setChips(cs=>cs.filter((_,k)=>k!==i))}>×</button></span>)}</div>}
+      <button aria-label={tr('첨부 제거')} onClick={()=>setChips(cs=>cs.filter((_,k)=>k!==i))}>×</button></span>)}</div>
     {options.length>0 && <div role="listbox" className="ai-suggestions">{options.map((o,i)=><button key={i} role="option" aria-selected={choice===i} disabled={busy} onClick={()=>void pick(o)}>{o.label}</button>)}</div>}
     <textarea ref={area} rows={3} placeholder={tr('질문하기 · @ 첨부 · / 명령')} value={value} onChange={e=>setValue(e.target.value)}
       onCompositionStart={()=>{composing.current=true;}} onCompositionEnd={()=>{composing.current=false;}}

@@ -4,6 +4,13 @@ const { localize } = require('./engine-message.cjs');
 // The screen's language and the English engine sentences (the screen sends them: setEngineLocale); a failure answer comes back in that language.
 let engineLocale = { language: 'ko', english: null };
 
+const engineListeners = new Set();
+ipcRenderer.on('folio:event', (_event, header) => {
+  for (const notify of [...engineListeners]) {
+    try { notify(header); } catch (error) { console.error(error); }
+  }
+});
+
 contextBridge.exposeInMainWorld('folio', {
   request: async (message) => localize(await ipcRenderer.invoke('folio:request', message), engineLocale),
   setEngineLocale: (language, english) => { engineLocale = { language, english }; },
@@ -56,9 +63,9 @@ contextBridge.exposeInMainWorld('folio', {
   saveSettings: (patch) => ipcRenderer.invoke('folio:save-settings', patch),
   transferSettings: (mode) => ipcRenderer.invoke('folio:transfer-settings', mode),
   onEvent: (listener) => {
-    const wrapped = (_e, header) => listener(header);
-    ipcRenderer.on('folio:event', wrapped);
-    return () => ipcRenderer.removeListener('folio:event', wrapped);
+    const notify = header => listener(header);
+    engineListeners.add(notify);
+    return () => engineListeners.delete(notify);
   },
 });
 

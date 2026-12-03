@@ -87,11 +87,16 @@ fn fake_profile(space: &[u8; 4], class: &[u8; 4]) -> std::path::PathBuf {
 }
 
 fn export_doc(doc: &Document, preset: Preset) -> (Vec<u8>, folio_pdf::Report) {
+    export_pages(doc, preset, None)
+}
+
+fn export_pages(doc: &Document, preset: Preset, pages: Option<Vec<usize>>) -> (Vec<u8>, folio_pdf::Report) {
     static PROFILES: std::sync::OnceLock<(std::path::PathBuf, std::path::PathBuf)> = std::sync::OnceLock::new();
     let (cmyk, rgb) = PROFILES.get_or_init(|| (fake_profile(b"CMYK", b"prtr"), fake_profile(b"RGB ", b"mntr")));
     let fonts = folio_text::FontStore::empty();
     let opts = ExportOptions {
         preset,
+        pages,
         output_profile: Some(cmyk.clone()),
         rgb_profile: Some(rgb.clone()),
         threads: 2,
@@ -130,6 +135,26 @@ fn x1a_is_pdf13_without_transparency_and_identified() {
     let f = report.flatten.expect("flattening report");
     assert_eq!((f.pages, f.regions, f.objects), (1, 1, 1));
     assert!(f.images > 0 && f.line_art_images > 0, "{f:?}");
+}
+
+#[test]
+fn flattened_bytes_are_reported_against_their_document_pages() {
+    let mut doc = document();
+    doc.spreads[1].items[0].opacity = 0.25;
+    let (_, report) = export_doc(&doc, Preset::X1a);
+    let both = report.flatten.unwrap();
+
+    let mut expected = Vec::new();
+    for spread in &doc.spreads {
+        let page = spread.pages[0].index;
+        let (_, report) = export_pages(&doc, Preset::X1a, Some(vec![page]));
+        let bytes = report.flatten.unwrap().bytes;
+        assert!(bytes > 0);
+        expected.push((page, 1, bytes));
+    }
+    assert_ne!(expected[0].2, expected[1].2);
+    assert_eq!(both.per_page, expected);
+    assert_eq!(both.bytes, expected.iter().map(|row| row.2).sum::<u64>());
 }
 
 #[test]

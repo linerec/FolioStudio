@@ -1,6 +1,7 @@
 import { useEffect, useRef, type Dispatch, type SetStateAction, type RefObject } from 'react';
 import { CLASSIC, normalizeDock, type DockEnv } from './docklayout';
 import type { DockState, PanelId } from './dock';
+import { readLegacyLayout, removeLegacyLayout } from './legacy-layout-storage';
 
 type Flyout = {group: number; active: PanelId} | null;
 type State = {dock: DockState; hidden: boolean; flyout: Flyout};
@@ -8,7 +9,7 @@ type Context = {state: DockState; stateRef: RefObject<DockState>; setState: Disp
   hidden: boolean; setHidden: Dispatch<SetStateAction<boolean>>; flyout: Flyout; setFlyout: Dispatch<SetStateAction<Flyout>>};
 
 /** Synchronizes the existing dock owner with the engine's user settings, including open flyouts. */
-export function usePanelState(c: Context, env: DockEnv, legacy: () => unknown, fix: (dock: DockState, seed?: unknown) => DockState = (d) => d) {
+export function usePanelState(c: Context, env: DockEnv, fix: (dock: DockState, seed?: unknown) => DockState = (d) => d) {
   const current = useRef(c); current.current = c;
   const loaded = useRef(false), saved = useRef(''), timer = useRef<number | undefined>(undefined);
   const origin = useRef(`dock-${Math.random()}`);
@@ -44,7 +45,7 @@ export function usePanelState(c: Context, env: DockEnv, legacy: () => unknown, f
       if (gone || loaded.current) return;
       const seed = (settings as {workspaceLayout?: {sidebar?: unknown}}).workspaceLayout?.sidebar;
       if (!settings.dock) {
-        const old = legacy();
+        const old = readLegacyLayout('dock');
         if (old) { accept({dock: normalizeDock(old, env) as DockState, hidden: false, flyout: null}, true, seed); return; }
       }
       const {header} = await window.folio.request({cmd:'panelState'});
@@ -62,7 +63,7 @@ export function usePanelState(c: Context, env: DockEnv, legacy: () => unknown, f
       saved.current = text;
       void window.folio.request({cmd:'setPanelState', patch, origin:origin.current}).then(({header}) => {
         if (!header.ok) saved.current = '';
-        else localStorage.removeItem('folio.workspace.classic.v1');
+        else removeLegacyLayout('dock');
       }, () => { saved.current = ''; });
     }, 100);
     return () => window.clearTimeout(timer.current);

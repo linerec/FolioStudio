@@ -6,6 +6,7 @@ import type { Command } from '../../ui/commands';
 import { tr } from '../../i18n';
 import { timestamp } from './types';
 import { NotesPanel } from './NotesPanel';
+import { rowNavigation } from './row-navigation';
 
 type Context = { info:DocumentInfo|null; editable:boolean; selection:TextSelectionState|null; user:string;
   edit:(label:string,commands:EditCommand[])=>Promise<EditResult|null>;
@@ -30,7 +31,7 @@ export function useNotes(ctx:Context) {
     if(await run(tr('메모로 변환'),{op:'convertToNote',story:selected.story,start:selected.start,end:selected.end,user:ctx.user,date:timestamp()})){setPicked({story:selected.story,index});ctx.show();}
   }:undefined;
   const action=(op:'deleteNote'|'noteToText',label:string)=>ctx.editable&&active?()=>void run(label,{op,story:active.story,index:active.index}):undefined;
-  const next=(by:number)=>{if(rows.length){const i=active?rows.indexOf(active):(by>0?-1:0);pick(rows[(i+by+rows.length)%rows.length]);}};
+  const navigation = rowNavigation(rows, active, pick);
   const here=active?`${active.story}:${active.index}`:'';
   const at=active&&caret&&caret.key===here&&caret.start===caret.end?caret.start:-1;
   // Split Note is on for a caret strictly inside the text (not at either end, no range): the note keeps the text before it
@@ -47,8 +48,8 @@ export function useNotes(ctx:Context) {
     'id.type.notes.notesMode':{run:convert??(active?()=>pick(active):create)},
     'id.type.notes.openNote':{run:active?()=>pick(active):undefined},
     'id.type.notes.deleteNote':{run:action('deleteNote',tr('메모 삭제'))},
-    'id.type.notes.previousNote':{run:rows.length?()=>next(-1):undefined},
-    'id.type.notes.nextNote':{run:rows.length?()=>next(1):undefined},
+    'id.type.notes.previousNote':{run:navigation.previous},
+    'id.type.notes.nextNote':{run:navigation.next},
     'id.type.notes.convertToNote':{run:convert},
     'id.type.notes.convertToText':{run:action('noteToText',tr('텍스트로 변환'))},
     'id.type.notes.splitNote':{run:split},

@@ -101,6 +101,46 @@ fn matrix_has_rows_and_columns() {
     assert!(m.0 > one.0 * 1.8 && m.1 > one.1 * 1.8, "{m:?} {one:?}");
 }
 
+// The first row gives each column 4em of spare room. Build the reference drawing
+// with explicit spaces around each x, so it does not depend on column alignment.
+fn check_column_positions(table: &str, row: &str, cells: &[(&str, u8)]) {
+    let wide = r#"<mtd><mi>x</mi><mspace width="4em"/></mtd>"#.repeat(cells.len());
+    let mut narrow = String::new();
+    let mut padded = String::new();
+    for (attr, before) in cells {
+        narrow.push_str(&format!("<mtd {attr}><mi>x</mi></mtd>"));
+        let after = 4 - before;
+        padded.push_str(&format!(
+            r#"<mtd><mspace width="{before}em"/><mi>x</mi><mspace width="{after}em"/></mtd>"#
+        ));
+    }
+    let actual = eq(&math(&format!("<mtable {table}><mtr>{wide}</mtr><mtr {row}>{narrow}</mtr></mtable>")));
+    let expected = eq(&math(&format!("<mtable><mtr>{wide}</mtr><mtr>{padded}</mtr></mtable>")));
+    assert_eq!(actual.svg, expected.svg);
+}
+
+#[test]
+fn table_column_alignment_inherits_and_repeats_the_last_value() {
+    let table = r#"columnalign="left right""#;
+    check_column_positions(table, r#"columnalign="  ""#, &[("", 0), ("", 4), ("", 4)]);
+    check_column_positions(
+        table,
+        r#"columnalign="right left""#,
+        &[("", 4), (r#"columnalign="center""#, 2), ("", 0)],
+    );
+}
+
+#[test]
+fn table_centers_cells_when_alignment_is_missing_or_unrecognized() {
+    check_column_positions("", "", &[("", 2)]);
+    check_column_positions(r#"columnalign="left""#, r#"columnalign="right unknown""#, &[("", 4), ("", 2), ("", 2)]);
+    check_column_positions(
+        r#"columnalign="right""#,
+        "",
+        &[(r#"columnalign="""#, 2), (r#"columnalign="left right""#, 2)],
+    );
+}
+
 #[test]
 fn fences_stretch_to_what_they_enclose() {
     let plain = dims("<mrow><mo>(</mo><mi>a</mi><mo>)</mo></mrow>");
@@ -111,6 +151,19 @@ fn fences_stretch_to_what_they_enclose() {
     // a fence pair beside a tall sibling does not stretch to it
     let beside = dims("<mrow><mo>(</mo><mi>a</mi><mo>)</mo><mfrac><mi>a</mi><mi>b</mi></mfrac></mrow>");
     assert!(beside.1 < tall.1 + frac.1);
+}
+
+#[test]
+fn fenced_repeats_the_last_separator_and_allows_an_empty_opening() {
+    let fenced = eq(&math(
+        r#"<mfenced open="" close="]" separators=", ;"><mi>a</mi><mi>b</mi><mi>c</mi><mi>d</mi></mfenced>"#,
+    ));
+    let explicit = eq(&math(concat!(
+        "<mrow><mi>a</mi><mo>,</mo><mi>b</mi><mo>;</mo><mi>c</mi>",
+        r#"<mo>;</mo><mi>d</mi><mo fence="true">]</mo></mrow>"#,
+    )));
+    assert_eq!(fenced.svg, explicit.svg);
+    assert_eq!((fenced.width, fenced.height, fenced.depth), (explicit.width, explicit.height, explicit.depth));
 }
 
 #[test]

@@ -1,6 +1,9 @@
 // Read-only views of the open document for the editor UI: layers, swatches, masters, styles
 // (documentInfo) and each page's items, guides and columns (pageItems). Coordinates are
 // points from the page's top-left, y down, like preflight bounds.
+import { trimNumber as trim } from './number-format';
+
+export { trim };
 
 export type RGB = [number, number, number];
 export type Box = [number, number, number, number];
@@ -174,6 +177,20 @@ export type PageItems = {
   items: ItemInfo[];
   masterItems: ItemInfo[];
 };
+
+/** Find a page or parent-page item and its enclosing groups, from outermost to innermost. */
+export function findItem(items: PageItems | null | undefined, id: string): { item: ItemInfo; path: ItemInfo[] } | null {
+  if (!items) return null;
+  const walk = (list: ItemInfo[], up: ItemInfo[]): { item: ItemInfo; path: ItemInfo[] } | null => {
+    for (const it of list) {
+      if (it.id === id) return { item: it, path: [...up, it] };
+      const r = walk(it.children, [...up, it]);
+      if (r) return r;
+    }
+    return null;
+  };
+  return walk(items.items, []) ?? walk(items.masterItems, []);
+}
 
 const unknownCmd = (e: unknown) => String(e ?? '').startsWith('unknown cmd');
 
@@ -426,12 +443,6 @@ export function parseLength(text: string, unitName: string | undefined): number 
   }
   return Number.isFinite(total) ? total : null;
 }
-
-export const trim = (v: number, decimals: number) => {
-  const f = 10 ** decimals;
-  const r = Math.round(v * f) / f;
-  return String(Object.is(r, -0) ? 0 : r);
-};
 
 /** Ruler ticks: label step and subdivisions, in the unit, for a scale in screen px per point. */
 export function rulerSteps(unitName: string | undefined, pxPerPoint: number) {

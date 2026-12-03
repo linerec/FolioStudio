@@ -19,6 +19,18 @@ struct ComposedLine<'l, 'p> {
     forced: bool,
 }
 
+impl ComposedLine<'_, '_> {
+    /// An unplanned column boundary after a hyphen changes the composer's break cost.
+    fn needs_column_hyphen_retry(&self, settings: &Settings, widths: &rows::RowWidths<'_, '_>) -> bool {
+        !settings.hyphen.across_columns
+            && self.number > 0
+            && !widths.column_start(self.number)
+            && !self.forced
+            && self.part != Part::Right
+            && folio_compose::breaks::hyphen_break(&self.prepared.items, self.items.start, settings).is_some()
+    }
+}
+
 impl<'c, 'a> Ctx<'c, 'a> {
     /// One attempt of `layout_paragraph`. `plan` holds the room (column or wrap slot width,
     /// less any indent-to-here) of the first lines; later lines get the last entry.
@@ -166,9 +178,7 @@ impl<'c, 'a> Ctx<'c, 'a> {
                         // u4df96: 4 lines beside a wrap at the end of the last frame).
                         // With `hyphenateAcrossColumns` off the overset line is the first of no column either: a hyphen before it
                         // costs, so the composition must know it.
-                        let overset_start = !settings.hyphen.across_columns && line_no > 0 && !widths.column_start(line_no)
-                            && forced_line.is_none() && part != Part::Right
-                            && folio_compose::breaks::hyphen_break(&prepared.items, s, &settings).is_some();
+                        let overset_start = candidate.needs_column_hyphen_retry(&settings, &widths);
                         if !incremental && (overset_start || plan.get(line_no).is_none_or(|r| (r.width - last_column).abs() > EPS)) {
                             let mut learned = placed_rooms.clone();
                             learned.push(Room { width: last_column, at: None, first: None, next: None, column_start: true });
@@ -189,9 +199,7 @@ impl<'c, 'a> Ctx<'c, 'a> {
                 // hyphen ended the line before it and the composition did not know of the column: plan again, the composer
                 // then prices that hyphen (InDesign's second search).
                 let new_column = line_no > 0 && (flow.fi, flow.ci) != col_before;
-                let across_replan = !settings.hyphen.across_columns && new_column && !widths.column_start(line_no)
-                    && forced_line.is_none() && part != Part::Right
-                    && folio_compose::breaks::hyphen_break(&prepared.items, s, &settings).is_some();
+                let across_replan = new_column && candidate.needs_column_hyphen_retry(&settings, &widths);
                 // A row whose rooms differ from the composition's: plan again (a right part was
                 // planned with its row).
                 let room = slot.room(flow, indent_here, m.leading, new_column);

@@ -5,10 +5,8 @@ use crate::geom::{Placed, intersection};
 use crate::messages::{msg, term, transparency};
 use crate::rules::{TRANSPARENCY_SPOT, TRANSPARENCY_USED};
 use crate::Severity;
-use folio_links::LinkEntry;
 use folio_model::{BlendMode, ItemKind};
 use serde_json::json;
-use std::collections::HashMap;
 
 impl Ctx<'_> {
     fn item_spots(&self, p: &Placed<'_>) -> Vec<String> {
@@ -55,14 +53,13 @@ impl Ctx<'_> {
         }
         // placed files with transparency of their own (alpha, PDF transparency groups / soft
         // masks), known when the file was found
-        let by_owner: HashMap<&str, &LinkEntry> = self.links.links.iter().map(|e| (e.owner.as_str(), e)).collect();
         for i in 0..self.g.items.len() {
             let p = &self.g.items[i];
             if !self.checked(p) {
                 continue;
             }
             let Some(gr) = Self::graphic_of(p) else { continue };
-            let Some(Some(Ok(info))) = by_owner.get(gr.id.as_str()).map(|e| e.info.as_ref()) else { continue };
+            let Some(Some(Ok(info))) = self.links_by_owner.get(gr.id.as_str()).copied().map(|e| e.info.as_ref()) else { continue };
             let pdf_transparency = info.vector_colors.as_ref().is_some_and(|v| v.transparency);
             if !(info.alpha || pdf_transparency) {
                 continue;

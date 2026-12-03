@@ -1,5 +1,8 @@
 // Pure logic of the shared number / combo field (numberfield.tsx): parsing, display, steps, scrubbing and list
-// navigation. No imports, so node can test it alone (next/app/scripts/test-numberfield.cjs).
+// navigation. The inspector and number fields share the same display rounding.
+import { trimNumber } from '../../number-format';
+
+export { trimNumber };
 
 export type FieldSpec = {
   min: number;
@@ -18,13 +21,6 @@ export type Modifiers = { shift?: boolean; alt?: boolean };
 export const SCRUB_PX_PER_STEP = 2;
 /** The pointer must travel this far before a press on a label becomes a scrub (a click stays a click). */
 export const SCRUB_START_PX = 3;
-
-/** `v` shown with at most `decimals` digits and no trailing zeros ("-0" is "0"). */
-export function trimNumber(v: number, decimals: number): string {
-  const f = 10 ** decimals;
-  const r = Math.round(v * f) / f;
-  return String(Object.is(r, -0) ? 0 : r);
-}
 
 /** A value as the field shows it ('' for the mixed value). */
 export function formatNumber(v: number | null, spec: Pick<FieldSpec, 'decimals' | 'suffix'>): string {

@@ -51,7 +51,7 @@ function credentials({ root, safeStorage, platform = process.platform }) {
       if (!secure()) return '';
       let bytes;
       try { bytes = await fs.readFile(file(id)); }
-      catch (e) { if (e.code === 'ENOENT') return ''; throw new Error('credential storage unavailable'); }
+      catch { return ''; }
       try { serialized = safeStorage.decryptString(bytes); } catch { return ''; }
     }
     try {
@@ -59,7 +59,11 @@ function credentials({ root, safeStorage, platform = process.platform }) {
       return entry.kind === kind && entry.baseUrl === baseUrl && entry.agentProfile === agentProfile && typeof entry.key === 'string' ? entry.key : '';
     } catch { return ''; }
   }
-  return { read, write, erase, secure };
+  async function hasStored(id) {
+    try { await fs.access(file(id)); return true; }
+    catch (e) { return e.code !== 'ENOENT'; }
+  }
+  return { read, write, erase, secure, hasStored };
 }
 
 function bridge(vault, raw, start, contexts) {
@@ -82,6 +86,13 @@ function bridge(vault, raw, start, contexts) {
           }
         }
         initialized.add(engine);
+      }
+      if (message.cmd === 'aiConnections') {
+        const reply = await raw(message, ctx);
+        for (const c of reply.header.connections ?? []) {
+          if (!c.hasKey && await vault.hasStored(c.id)) c.keyNeedsReentry = true;
+        }
+        return { reply };
       }
       if (message.cmd === 'aiSaveConnection') {
         const list = await raw({ cmd: 'aiConnections' }, ctx);

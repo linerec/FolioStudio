@@ -29,7 +29,7 @@ export type HelpEntry = {
 const TOOLS: Record<ToolId, HelpEntry> = {
   aiRegion: {
     summary: () => tr('페이지의 일부를 AI 대화에 첨부합니다.'),
-    detail: () => tr('페이지에서 사각형을 끌어 고릅니다. Shift를 누르고 끌면 영역을 더하고 Esc를 누르면 끝냅니다.'),
+    detail: () => tr('지면에서 Shift+Q를 누르거나 AI 패널의 ‘영역 고르기’를 누르세요. 끌어서 영역을 고르고 Shift를 누른 채 끌어 더하세요. Esc를 누르면 질문 칸으로 돌아갑니다.'),
   },
   selection: {
     summary: () => tr('개체를 골라 옮기고 크기를 바꿉니다.'),

@@ -3,6 +3,8 @@
 //! stroke), with overprint, live transparency groups and ink-native colour.
 
 mod gradients;
+mod inline;
+pub(crate) use inline::InlineItems;
 mod graphic;
 mod paint;
 mod text;
@@ -28,7 +30,7 @@ pub struct Drawer<'a, 'd> {
     layers: HashMap<&'d str, (usize, bool)>,
     /// Acrobat layers: stacking rank → the layer's optional content group.
     oc_of_rank: HashMap<usize, usize>,
-    inline: HashMap<&'d str, &'d PageItem>,
+    inline: &'a HashMap<&'d str, &'d PageItem>,
     /// Story text as layout indexes it (runs, then a return between paragraphs).
     story_chars: HashMap<&'d str, Vec<char>>,
     /// Master frames laid out again for the page whose master is being drawn.
@@ -68,18 +70,12 @@ fn grow(r: Rect, m: f64) -> Rect {
 
 
 impl<'a, 'd> Drawer<'a, 'd> {
-    pub fn new(doc: &'d Document, layout: &'d DocumentLayout, fonts: &'d folio_text::FontStore, reg: &'a mut Registry<'d>) -> Self {
+    pub fn new(doc: &'d Document, layout: &'d DocumentLayout, fonts: &'d folio_text::FontStore, reg: &'a mut Registry<'d>,
+               inline: &'a HashMap<&'d str, &'d PageItem>) -> Self {
         let acrobat = reg.ocg_of_layer.is_some();
         let which = reg.export_layers;
         let layers = doc.layers.iter().map(|l| (l.id.as_str(), (l.order, acrobat || which.includes(l.visible, l.printable)))).collect();
         let oc_of_rank = reg.ocg_of_layer.as_ref().map(|m| doc.layers.iter().filter_map(|l| m.get(l.id.as_str()).map(|&o| (l.order, o))).collect()).unwrap_or_default();
-        let inline = doc
-            .stories
-            .values()
-            .flat_map(|s| s.all_runs())
-            .flat_map(|r| &r.inline)
-            .map(|i| (i.id.as_str(), i))
-            .collect();
         Drawer {
             doc,
             layout,

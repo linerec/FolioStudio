@@ -642,3 +642,26 @@ fn dictionary_hyphen_respects_minimum_suffix() {
     assert!(lines(&forbidden, "f").is_empty());
     assert!(!forbidden.overset.is_empty());
 }
+
+#[test]
+fn hyphen_at_column_end_with_and_without_a_following_column() {
+    for (across, boundary) in [(true, 6), (false, 9)] {
+        // Two lines fit in each 24 pt column. Line two ends after "bb-" or "bb-cc ".
+        for (columns, width) in [(1, 24.0), (2, 60.0)] {
+            let frame = text_frame("f", "s", width, 22.0, |t| t.columns = columns);
+            let mut p = para("aa bb-cc dd", 10.0);
+            p.attrs.hyphenation = true;
+            p.attrs.hyphenate_across_columns = across;
+            p.runs[0].attrs.language = "English: USA".into();
+            let doc = document(vec![frame], vec![story("s", vec![p])]);
+            let layout = layout_document(&doc, &FontStore::empty());
+            let placed: Vec<_> = lines(&layout, "f").iter().map(|l| (l.start, l.end, l.left)).collect();
+            let mut expected = vec![(0, 3, 0.0), (3, boundary, 0.0)];
+            if columns == 2 {
+                expected.push((boundary, 11, 36.0));
+            }
+            assert_eq!(placed, expected, "columns={columns}, across={across}");
+            assert_eq!(layout.overset.is_empty(), columns == 2);
+        }
+    }
+}

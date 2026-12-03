@@ -7,7 +7,7 @@
 import { MAIN_MENUS, PANEL_MENUS } from './menutree';
 import type { MenuEntry } from './menudef';
 import type { Commands } from './commands';
-import { shortcutSpecFromMenuKey } from './styleshortcuts';
+import { shortcutSpecFromMenuKey } from './style-shortcut-spec';
 
 let source: () => Commands = () => ({});
 /** App tells where the live command table is (the keys the user changed in Preferences included). */

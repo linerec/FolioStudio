@@ -2384,6 +2384,8 @@ fn numbers_close(a: &str, b: &str) -> bool {
 
 #[test]
 fn edits_match_indesign() {
+    // Row heights and replace-font scenarios depend on installed faces. Each differing case
+    // needs an individual comparison with matching fonts before changing a golden result.
     let root = oracle();
     let only: Option<BTreeSet<String>> = std::env::var("FOLIO_ORACLE_ONLY").ok().map(|s| s.split(',').map(str::to_owned).collect());
     let mut failures = Vec::new();

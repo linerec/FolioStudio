@@ -9,8 +9,10 @@ const { spawn } = require('node:child_process');
 const path = require('node:path');
 const fs = require('node:fs');
 
-// FOLIO_USER_DATA=<dir>: keep test runs out of the user's settings (recent documents).
-if (process.env.FOLIO_USER_DATA) app.setPath('userData', process.env.FOLIO_USER_DATA);
+// Keep settings, Chromium's encryption state and AI sessions in the original profile.
+const profile = process.env.FOLIO_USER_DATA || path.join(app.getPath('appData'), 'folio-studio-next');
+app.setPath('userData', profile);
+app.setPath('sessionData', profile);
 const mac = process.platform === 'darwin' ? require('./mac.cjs') : null;
 const macLogs = mac?.setup();
 

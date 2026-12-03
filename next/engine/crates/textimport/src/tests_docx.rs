@@ -1,5 +1,5 @@
-//! Word files: the expected values are what InDesign 2025 made of the same files (artifacts/placetext-c2-20261023/measurement,
-//! next/oracle/goldens/text/placetext-docx-*).
+//! Word import tests cover text, formatting, and import options.
+//! The reference documents are in `next/oracle/goldens/text/placetext-docx-*`.
 use super::*;
 use std::io::{Cursor, Write};
 
@@ -28,7 +28,13 @@ fn word_quotes_keep_run_boundaries_in_body_and_formatted_footnotes() {
     assert_eq!(source.paragraphs[1].runs[0].text, "“B”");
     let marker = &source.paragraphs[1].runs[1];
     assert!(matches!(&marker.inline, Some(Inline::Footnote(text)) if text == "“A”"));
-    assert_eq!(marker.note.iter().map(|r| r.text.as_str()).collect::<Vec<_>>(), ["“A", "“"]);
+    assert_eq!(marker.note.iter().map(|r| r.text.as_str()).collect::<Vec<_>>(), ["“A", "”"]);
+    assert!(marker.note[1].attrs.contains(&("FontStyle".into(), "Bold".into())));
+
+    let straight = read_bytes(&bytes, &Options { use_typographers_quotes: false, ..Options::default() }).unwrap();
+    let marker = &straight.paragraphs[1].runs[1];
+    assert!(matches!(&marker.inline, Some(Inline::Footnote(text)) if text == "\"A\""));
+    assert_eq!(marker.note.iter().map(|r| r.text.as_str()).collect::<Vec<_>>(), ["\"A", "\""]);
 }
 
 fn fixture(name: &str) -> Vec<u8> {

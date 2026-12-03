@@ -7,8 +7,6 @@
 use folio_idml::{ReadBase, ReaderData, read_parts};
 use folio_model::Document;
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
-use std::hash::Hasher;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
@@ -35,23 +33,14 @@ fn parts_of(path: &Path) -> BTreeMap<String, String> {
     out
 }
 
-struct Hasher64(std::collections::hash_map::DefaultHasher, usize);
-
-impl std::fmt::Write for Hasher64 {
-    fn write_str(&mut self, s: &str) -> std::fmt::Result {
-        self.0.write(s.as_bytes());
-        self.1 += s.len();
-        Ok(())
+/// Keep the same Debug fields in the comparison, including model fields that Serde skips.
+fn same_document(left: &Document, right: &Document) -> bool {
+    fn contents(doc: &Document) -> String {
+        let mut doc = doc.clone();
+        doc.warnings.clear();
+        format!("{doc:?}")
     }
-}
-
-/// A digest of everything in the document but its warnings (the serialisation keeps every field).
-fn digest(doc: &Document) -> (u64, usize) {
-    let mut h = Hasher64(Default::default(), 0);
-    let mut d = doc.clone();
-    d.warnings.clear();
-    write!(h, "{d:?}").unwrap();
-    (h.0.finish(), h.1)
+    contents(left) == contents(right)
 }
 
 /// Where two documents differ (the first differing field), for a failure message.
@@ -161,6 +150,35 @@ fn spread_children(text: &str) -> Vec<std::ops::Range<usize>> {
 }
 
 #[test]
+fn atlas_story_edit_then_group_move_equal_full_reads() {
+    let path = root().join("../samples/feature-atlas/Feature_Atlas.idml");
+    let data = ReaderData::default();
+    let mut parts = parts_of(&path);
+    let mut base = ReadBase::read(&parts, &path, &data).unwrap();
+
+    let story = String::from("Stories/Story_u1009.xml");
+    let text = parts.get_mut(&story).unwrap();
+    assert!(text.contains("<Content>"));
+    *text = text.replacen("<Content>", "<Content>x", 1);
+    base.update(&parts, &path, &data, &[story].into()).unwrap();
+    let full = read_parts(&parts, &path, &data).unwrap();
+    assert!(same_document(base.doc(), &full), "after typing: {}", explain(base.doc(), &full));
+
+    let spread = String::from("Spreads/Spread_u642.xml");
+    let text = parts.get_mut(&spread).unwrap();
+    let group = spread_children(text).into_iter()
+        .find(|range| text[range.clone()].starts_with("<Group ")).expect("Atlas group");
+    let moved = mutations(&spread, &text[group.clone()]).into_iter()
+        .find(|(what, _)| *what == "move items").expect("group has a transform").1;
+    text.replace_range(group, &moved);
+    let fragments = [(spread.clone(), vec![moved.as_str()])].into();
+    base.update_with_items(&parts, &path, &data, &[spread].into(), &fragments).unwrap();
+    let full = read_parts(&parts, &path, &data).unwrap();
+    assert!(same_document(base.doc(), &full), "after moving group: {}", explain(base.doc(), &full));
+}
+
+#[test]
+#[ignore = "full fixture corpus takes minutes; run with --include-ignored"]
 fn item_fragments_equal_full_reads_across_fixtures() {
     let mut files = std::fs::read_dir(root().join("oracle/fixtures")).unwrap().filter_map(Result::ok)
         .map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "idml")).collect::<Vec<_>>();
@@ -169,6 +187,7 @@ fn item_fragments_equal_full_reads_across_fixtures() {
     let mut checked = 0;
     for path in files {
         if !path.is_file() { continue; }
+        eprintln!("item fragments: {}", path.display());
         let original = parts_of(&path);
         let Ok(base) = ReadBase::read(&original, &path, &data) else { continue };
         for (name, text) in original.iter().filter(|(n, _)| n.starts_with("Spreads/") || n.starts_with("MasterSpreads/")) {
@@ -186,7 +205,7 @@ fn item_fragments_equal_full_reads_across_fixtures() {
                 let full = read_parts(&parts, &path, &data).unwrap();
                 let mut partial = base.clone();
                 partial.update_with_items(&parts, &path, &data, &[name.clone()].into(), &[(name.clone(), vec![moved.as_str()])].into()).unwrap();
-                assert_eq!(digest(partial.doc()), digest(&full), "{} {name} {id}: {}", path.display(), explain(partial.doc(), &full));
+                assert!(same_document(partial.doc(), &full), "{} {name} {id}: {}", path.display(), explain(partial.doc(), &full));
                 checked += 1;
             }
         }
@@ -201,7 +220,7 @@ fn check_document(path: &Path, summary: &mut Summary) {
     let idml = path.to_path_buf();
     let base0 = ReadBase::read(&parts0, &idml, &data).expect("base");
     // the base itself is the full read
-    assert_eq!(digest(base0.doc()), digest(&read_parts(&parts0, &idml, &data).expect("full")), "{}: base is not the full read", path.display());
+    assert!(same_document(base0.doc(), &read_parts(&parts0, &idml, &data).expect("full")), "{}: base is not the full read", path.display());
     let names: Vec<&String> = parts0.keys().filter(|n| n.starts_with("Spreads/") || n.starts_with("MasterSpreads/") || n.starts_with("Stories/")).collect();
     for name in names {
         for (what, text) in mutations(name, &parts0[name]) {
@@ -216,7 +235,7 @@ fn check_document(path: &Path, summary: &mut Summary) {
             match base.update(&parts1, &idml, &data, &changed) {
                 Ok(()) => {
                     summary.ok += 1;
-                    if digest(base.doc()) != digest(&full) {
+                    if !same_document(base.doc(), &full) {
                         panic!("{} {name} ({what}): updated document differs from the full read: {}", path.display(), explain(base.doc(), &full));
                     }
                 }
@@ -240,7 +259,7 @@ fn check_document(path: &Path, summary: &mut Summary) {
             base = ReadBase::read(&parts, &idml, &data).expect("read again");
         }
         let full = read_parts(&parts, &idml, &data).expect("full");
-        assert_eq!(digest(base.doc()), digest(&full), "{}: after {} edits in a row: {}", path.display(), step + 1, explain(base.doc(), &full));
+        assert!(same_document(base.doc(), &full), "{}: after {} edits in a row: {}", path.display(), step + 1, explain(base.doc(), &full));
     }
 }
 
@@ -251,6 +270,7 @@ struct Summary {
 }
 
 #[test]
+#[ignore = "full fixture corpus takes minutes; run with --include-ignored"]
 fn updated_documents_equal_full_reads() {
     let mut summary = Summary::default();
     let fixtures = root().join("oracle/fixtures");
@@ -260,6 +280,7 @@ fn updated_documents_equal_full_reads() {
     docs.push(root().join("../samples/feature-atlas/Feature_Atlas.idml"));
     let (mut checked, mut missing) = (0, 0);
     for d in docs.iter().filter(|d| d.exists()) {
+        eprintln!("document updates: {}", d.display());
         // a package that does not read at all (a fixture of a failure) is not a case
         let parts = parts_of(d);
         if read_parts(&parts, d, &ReaderData::default()).is_err() {

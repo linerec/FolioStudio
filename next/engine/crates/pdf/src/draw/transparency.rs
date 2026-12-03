@@ -192,7 +192,7 @@ impl<'a, 'd> Drawer<'a, 'd> {
         let layers = {
             let (layout, page_text) = (self.layout, &self.page_text);
             let text_of = |id: &str| -> Option<&'d FrameText> { page_text.get(id).copied().or_else(|| layout.frames.get(id)) };
-            let shapes = crate::effects::Shapes { text: &text_of, glyphs: self.fonts, inline: &self.inline };
+            let shapes = crate::effects::Shapes { text: &text_of, glyphs: self.fonts, inline: self.inline };
             crate::effects::inner_layers(item, &shapes, &ext, ppu, fx, which)
         };
         for l in layers {
@@ -241,7 +241,7 @@ impl<'a, 'd> Drawer<'a, 'd> {
         let a = {
             let (layout, page_text) = (self.layout, &self.page_text);
             let text_of = |id: &str| -> Option<&'d FrameText> { page_text.get(id).copied().or_else(|| layout.frames.get(id)) };
-            let shapes = crate::effects::Shapes { text: &text_of, glyphs: self.fonts, inline: &self.inline };
+            let shapes = crate::effects::Shapes { text: &text_of, glyphs: self.fonts, inline: self.inline };
             crate::effects::shadow(item, &shapes, &rect, ppu, e, kind, which)
         };
         let Some(a) = a else { return };
@@ -269,7 +269,7 @@ impl<'a, 'd> Drawer<'a, 'd> {
         let a = {
             let (layout, page_text) = (self.layout, &self.page_text);
             let text_of = |id: &str| -> Option<&'d FrameText> { page_text.get(id).copied().or_else(|| layout.frames.get(id)) };
-            let shapes = crate::effects::Shapes { text: &text_of, glyphs: self.fonts, inline: &self.inline };
+            let shapes = crate::effects::Shapes { text: &text_of, glyphs: self.fonts, inline: self.inline };
             crate::effects::feather_mask(item, &shapes, &ext, ppu, fx, which)
         };
         let Some(a) = a else {

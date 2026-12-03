@@ -3,6 +3,9 @@
 //! each feature's glyph is the shaper's, which the opentype oracle scenarios hold against InDesign's PDF.
 use folio_text::{FontStore, glyphs};
 
+#[path = "support/measured_font.rs"]
+mod measured_font;
+
 fn page(store: &FontStore, family: &str, style: &str, text: &str) -> Option<glyphs::Page> {
     let req: glyphs::Request = serde_json::from_value(serde_json::json!({"family": family, "style": style, "filter": "alternates", "text": text})).unwrap();
     glyphs::query(store, &[], &req).ok()
@@ -170,17 +173,31 @@ fn several_selected_characters_that_do_not_join_show_the_first_ones_alternates()
     let store = FontStore::discover(&[]);
     let (Some(two), Some(one)) = (page(&store, "Arial", "Regular", "A1"), page(&store, "Arial", "Regular", "A")) else { return eprintln!("skipped: Arial not installed") };
     let ids = |p: &glyphs::Page| p.entries.iter().map(|e| e.id).collect::<Vec<_>>();
-    assert!(ids(&one).len() >= 3 && ids(&two) == ids(&one), "A1 -> {:?}, A -> {:?}", ids(&two), ids(&one));
+    assert!(one.entries.first().is_some_and(|e| e.unicode.contains(&0x41)), "expected the selected A");
+    assert_eq!(ids(&two), ids(&one), "A1 must list A's alternates in the same order");
 }
 
 #[test]
 fn times_new_roman_lists_the_number_of_alternates_the_panel_shows() {
+    // The count is a measurement of this Times New Roman's substitution tables; another font cannot supply its reference.
     // InDesign 2025 (glyphs-c3, real caret/selection session): A -> 2 cells, a -> 2, 1 -> 5, f -> 2
-    let store = FontStore::discover(&[]);
+    let store = measured_font::system_fonts();
+    let Some((_, same)) = measured_font::regular(&store, &[], "Times New Roman", "Version 7.13") else { return };
     for (text, cells) in [("A", 2), ("a", 2), ("1", 5), ("f", 2)] {
-        let Some(p) = page(&store, "Times New Roman", "Regular", text) else { return eprintln!("skipped: Times New Roman not installed") };
-        assert_eq!(p.entries.len(), cells, "Times New Roman {text}: {:?}", p.entries.iter().map(|e| (e.id, e.features.clone())).collect::<Vec<_>>());
+        let p = page(&store, "Times New Roman", "Regular", text).unwrap();
+        check_alternates(&p, text);
+        if same { assert_eq!(p.entries.len(), cells, "Times New Roman {text}"); }
     }
+}
+
+fn check_alternates(page: &glyphs::Page, text: &str) {
+    let first = page.entries.first().expect("selected character has a glyph");
+    assert!(first.unicode.contains(&u32::from(text.parse::<char>().unwrap())), "{} {text}: first glyph", page.family);
+    assert!(first.features.is_empty());
+    assert!(page.entries[1..].iter().all(|e| !e.features.is_empty()));
+    let ids: std::collections::HashSet<_> = page.entries.iter().map(|e| e.id).collect();
+    assert_eq!(ids.len(), page.entries.len(), "{} {text}: distinct alternates", page.family);
+    assert_eq!(page.entries.len(), page.limit.min(page.total), "{} {text}: first page", page.family);
 }
 
 #[test]
@@ -188,17 +205,15 @@ fn alternates_of_one_character_have_the_cells_and_the_order_of_the_panel_in_ever
     // InDesign 2025, Arial / Segoe UI / Malgun Gothic: the cells of A a I Z 1 f g y h, and the glyph ids of I, Z (Arial) and I, 1 (Segoe UI) read from
     // the cells' tooltips (rules/glyphs-c4.ko.md; tests/data/glyphs-alternates.json). The glyph ids are those of the face version measured.
     let golden: serde_json::Value = serde_json::from_str(include_str!("data/glyphs-alternates.json")).unwrap();
-    let store = FontStore::discover(&[]);
+    let store = measured_font::system_fonts();
     for family in ["Arial", "Segoe UI", "Malgun Gothic"] {
         let entry = &golden[family];
-        let resolved = store.resolve(family, "Regular", &[]);
-        if !resolved.exact { eprintln!("skipped: {family} not installed"); continue; }
-        let version = store.with_face(resolved.font, |face| face.names().into_iter().find(|n| n.name_id == 5).and_then(|n| n.to_string())).flatten();
-        let same = version.as_deref() == entry["version"].as_str();
+        let Some((_, same)) = measured_font::regular(&store, &[], family, entry["version"].as_str().unwrap()) else { continue };
         for (text, cells) in entry["cells"].as_object().unwrap() {
             let p = page(&store, family, "Regular", text).unwrap();
             let want = cells.as_u64().unwrap() as usize;
-            if same { assert_eq!(p.entries.len(), want, "{family} {text}"); } else { assert!(p.entries.len().abs_diff(want) <= 1, "{family} {text}: {} cells, InDesign {want}", p.entries.len()); }
+            check_alternates(&p, text);
+            if same { assert_eq!(p.entries.len(), want, "{family} {text}"); }
         }
         if !same { continue; }
         for (text, ids) in entry["order"].as_object().unwrap() {

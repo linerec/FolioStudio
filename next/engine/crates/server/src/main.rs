@@ -60,6 +60,8 @@ mod sep;
 mod text_edit;
 mod registered_queries;
 mod requests;
+mod render_workers;
+mod request_loop;
 mod view_state;
 mod wire;
 mod dialog_state;
@@ -110,13 +112,12 @@ mod robust_tests;
 use folio_model::Document;
 use folio_model::layout::DocumentLayout;
 use folio_model::Rect;
-use folio_render::{GlyphCache, ImageCache, Scene, render_page_display};
+use folio_render::{GlyphCache, ImageCache, Scene};
 use folio_color::{Colors, ProfileIndex};
 use folio_text::FontStore;
 use serde_json::{Value, json};
-use std::io::{BufRead, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
@@ -763,70 +764,6 @@ macro_rules! request_table {
 }
 
 fn main() {
-    // The command catalog reads these wire names from the request registry.
-    const REQUESTS: &[(&str, RequestRoute)] = request_table! {
-        "selfCheck" => RequestRoute::Handle(requests::self_check),
-        "open" => RequestRoute::Handle(requests::open_document),
-        "render" => RequestRoute::Handle(requests::render),
-        "info" => RequestRoute::Handle(requests::info),
-        "links" => RequestRoute::Handle(requests::print),
-        "preflight" => RequestRoute::Handle(requests::print),
-        "export" => RequestRoute::Handle(requests::print),
-        "inks" => RequestRoute::Handle(requests::print),
-        "inkAt" => RequestRoute::Handle(requests::print),
-        "textHit" => RequestRoute::Handle(requests::text),
-        "textCaret" => RequestRoute::Handle(requests::text),
-        "textSelection" => RequestRoute::Handle(requests::text),
-        "textStory" => RequestRoute::Handle(requests::text),
-        "textCursor" => RequestRoute::Handle(requests::text),
-        "textFormat" => RequestRoute::Handle(requests::text),
-        "textCopy" => RequestRoute::Handle(requests::text),
-        "textNavigate" => RequestRoute::Handle(requests::text),
-        "styleInfo" => RequestRoute::Handle(requests::text),
-        "styleShortcut" => RequestRoute::Handle(requests::text),
-        "textFind" => RequestRoute::Handle(requests::text),
-        "textLayout" => RequestRoute::Handle(requests::text),
-        "textMarks" => RequestRoute::Handle(requests::text),
-        "tableHit" => RequestRoute::Handle(requests::text),
-        "tableCells" => RequestRoute::Handle(requests::text),
-        "tableInfo" => RequestRoute::Handle(requests::text),
-        "tableLines" => RequestRoute::Handle(requests::text),
-        "documentInfo" => RequestRoute::Handle(requests::inspect),
-        "pageItems" => RequestRoute::Handle(requests::inspect),
-        "package" => RequestRoute::Handle(requests::package),
-        "packagePlan" => RequestRoute::Handle(requests::package),
-        "projectCreate" => RequestRoute::Handle(requests::project),
-        "projectInfo" => RequestRoute::Handle(requests::project),
-        "newDocumentFonts" => RequestRoute::Handle(requests::new_document_fonts),
-        "documentNew" => RequestRoute::Handle(requests::new_document),
-        "importPlan" => RequestRoute::Handle(requests::import),
-        "importRun" => RequestRoute::Handle(requests::import),
-        "importCancel" => RequestRoute::Handle(requests::import_cancel),
-        "edit" => RequestRoute::Handle(requests::edit),
-        "undo" => RequestRoute::Handle(requests::edit),
-        "redo" => RequestRoute::Handle(requests::edit),
-        "historyDelete" => RequestRoute::Handle(requests::edit),
-        "historyClear" => RequestRoute::Handle(requests::edit),
-        "editState" => RequestRoute::Handle(requests::edit),
-        "labels" => RequestRoute::Handle(requests::edit),
-        "selectionSize" => RequestRoute::Handle(requests::edit),
-        "effects" => RequestRoute::Handle(requests::edit),
-        "copy" => RequestRoute::Handle(requests::edit),
-        "debugDigest" => RequestRoute::Handle(requests::edit),
-        "conveyor" => RequestRoute::Handle(requests::conveyor),
-        "save" => RequestRoute::Handle(requests::save),
-        "saveCopy" => RequestRoute::Handle(requests::save),
-        "dataMergeCreate" => RequestRoute::Handle(requests::save),
-        "dataMergeExportPdf" => RequestRoute::Handle(requests::save),
-        "historyNewDocument" => RequestRoute::Handle(requests::save),
-        "exportIdml" => RequestRoute::Handle(requests::save),
-        "lockOverride" => RequestRoute::Handle(requests::save),
-        "projectStatus" => RequestRoute::Handle(requests::save),
-        "close" => RequestRoute::Handle(requests::close),
-        "packageCancel" => RequestRoute::Handle(requests::package_cancel),
-        "quit" => RequestRoute::Quit,
-    };
-
     let out: Out = Arc::new(Mutex::new(std::io::stdout()));
     let session: Arc<Mutex<Option<Arc<Session>>>> = Arc::new(Mutex::new(None));
     let font_pool = Arc::new(Fonts {
@@ -836,236 +773,72 @@ fn main() {
     let profiles = Arc::new(Profiles::start());
     send(&out, json!({"event": "ready", "version": env!("CARGO_PKG_VERSION")}), &[]);
 
-    // render workers
-    let (tx, rx) = mpsc::channel::<requests::RenderJob>();
-    let rx = Arc::new(Mutex::new(rx));
-    let workers = preview_profile::workers();
-    for _ in 0..workers {
-        let rx = rx.clone();
-        let out = out.clone();
-        let profiles = profiles.clone();
-        std::thread::spawn(move || loop {
-            let job = rx.lock().expect("shared state must remain unpoisoned after each operation").recv();
-            let Ok((id, s, page, scale, region, view, display)) = job else { break };
-            if let Some(view) = view {
-                // an ink view (separations, overprint, ink limit); View ▸ Proof Colors changes the colours of the first two (see render_view)
-                let proof = proof_setup::colors_for_ink_views(&s, &profiles.get());
-                match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| s.render_view(page, scale, region, &view, proof.as_deref()))) {
-                    Ok(Ok((mut header, rgba))) => {
-                        header["id"] = id;
-                        send(&out, header, &rgba);
-                    }
-                    Ok(Err(e)) => send(&out, wire::error_reply(&id, e), &[]),
-                    Err(_) => send(&out, wire::error_reply(&id, "engine panicked while drawing inks"), &[]),
-                }
-                continue;
-            }
-            // View ▸ Proof Colors: pages are drawn through the proof setup while it is on (proof_setup.rs)
-            let (proof, proof_error) = proof_setup::colors_for(&s, &profiles.get());
-            let scene = Scene { doc: &s.doc, colors: proof.as_deref().unwrap_or(&s.colors), layout: &s.layout, glyphs: &*s.fonts, glyph_cache: &s.glyph_cache, images: &s.images };
-            match render_page_display(&scene, page, scale, region, display) {
-                Some(r) => send(
-                    &out,
-                    json!({"id": id, "ok": true, "type": "page", "page": page, "width": r.width, "height": r.height, "region": region.map(|r| [r.left, r.top, r.right, r.bottom]),
-                           "proofed": proof.is_some(), "proofError": proof_error,
-                           "stats": {"ms": r.stats.elapsed_ms, "items": r.stats.items, "glyphs": r.stats.glyphs,
-                                     "images": r.stats.images, "missingImages": r.stats.missing_images}}),
-                    &r.rgba,
-                ),
-                None => send(&out, wire::error_reply(&id, format!("no page {page}")), &[]),
-            }
-        });
-    }
-
-    // One request line for the screen (stdin) and an attached MCP connection (attach.rs): both act on this session.
-    let (requests, incoming) = mpsc::channel::<attach::Incoming>();
-    {
-        let requests = requests.clone();
-        std::thread::spawn(move || {
-            for line in std::io::stdin().lock().lines() {
-                let Ok(text) = line else { break };
-                if requests.send(attach::Incoming::Line { text, mcp: false }).is_err() { break; }
-            }
-            let _ = requests.send(attach::Incoming::Quit);
-        });
-    }
-    attach::sync(&requests);
-    let context = requests::Context { out: &out, session: &session, font_pool: &font_pool, profiles: &profiles, tx: &tx };
-    let mut ai = ai_runtime::Runtime::default();
-    for request in incoming.iter() {
-        let (mut req,mcp,ai_files): (Value,bool,Option<bool>) = match request {
-            attach::Incoming::Quit => break,
-            attach::Incoming::AiModelList{request,result}=>{
-                let answer=ai.model_list_result(&request,result);
-                send(&out,answer,&[]);continue;
-            }
-            attach::Incoming::AiPump => {ai.tick(&context,&requests);continue;}
-            attach::Incoming::AiResult {call,reply} => {ai.result(&call,reply,&requests);continue;}
-            attach::Incoming::AiTool {request,files} => (request,true,Some(files)),
-            attach::Incoming::Line {text,mcp} => {
-                if text.trim().is_empty(){continue;}
-                match serde_json::from_str(&text) {
-                    Ok(v)=>(v,mcp,None),
-                    Err(e)=>{send(&out,json!({"ok":false,"error":format!("bad request: {e}")}),&[]);continue;}
-                }
-            },
-        };
-        let id = req["id"].clone();
-        let cmd=req["cmd"].as_str().unwrap_or("");
-        if !mcp && folio_ai::COMMANDS.contains(&cmd){
-            let answer=ai.handle(&req,&context,&requests);
-            if let Some(answer)=answer{send(&out,answer,&[]);}
-            continue;
-        }
-        if ai_files.is_none() && ai.blocks(cmd,&req){
-            send(&out,json!({"id":id,"ok":false,"code":"aiTurnRunning","error":"aiTurnRunning"}),&[]);
-            continue;
-        }
-        // an attached client's paths: relative to the project open in the app, checked, then this machine's (attach_paths.rs)
-        if mcp {
-            let current = session.lock().expect("shared state must remain unpoisoned after each operation").clone();
-            match attach_paths::resolve_for(&mut req, current.as_deref(),ai_files) {
-                Ok(Some(resolved)) => attach::reply_relative_to(&id, resolved),
-                Ok(None) => {}
-                Err(refused) => {
-                    let mut reply = json!({"id": id, "ok": false, "code": "refused", "error": refused.error});
-                    // what the client can do about it (a setting a person turns on, and where)
-                    for (key, value) in refused.detail.as_object().into_iter().flatten() { reply[key] = value.clone(); }
-                    send(&out, reply, &[]);
-                    continue;
-                }
-            }
-        }
-        let mut dialog_values = None;
-        let mut dialog_then = None;
-        // the New Document dialog lists the installed fonts (the font store is here)
-        if req["cmd"] == "openDialog" && req["dialog"] == "newDocument" { dialog_state::set_fonts(project::new_document_fonts(&font_pool)); }
-        let response = registered_queries::dispatch(&req, session.lock().expect("shared state must remain unpoisoned after each operation").as_deref(), &profiles);
-        if let Some(mut response) = response {
-            // an app dialog's request that needs what this loop holds: New Document the font store (on its own thread), New Book and
-            // New Library the colour profiles; then the dialog is finished
-            if let Some(request) = response.as_object_mut().and_then(|o| o.remove("_appRequest")) {
-                if request["cmd"] != "documentNew" {
-                    let reply = if !mcp && matches!(request["cmd"].as_str(), Some("aiSaveConnection" | "aiSetSettings")) {
-                        ai.handle(&request, &context, &requests).into()
-                    } else {
-                        registered_queries::dispatch(&request, session.lock().expect("shared state must remain unpoisoned after each operation").as_deref(), &profiles)
-                    }.unwrap_or_else(|| json!({"ok": false, "error": format!("unknown cmd {}", request["cmd"])}));
-                    let (mut header, event) = dialog_state::app_finished(&request, &reply);
-                    if let Some(event) = event { send(&out, event, &[]); }
-                    header["id"] = id;
-                    send(&out, header, &[]);
-                    continue;
-                }
-                let out2 = out.clone();
-                let pool = font_pool.clone();
-                std::thread::spawn(move || {
-                    let reply = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| project::new_document(&request, &out2, &pool)))
-                        .unwrap_or_else(|_| json!({"ok": false, "code": "io", "error": "engine panicked while creating the document"}));
-                    let (mut header, event) = dialog_state::app_finished(&request, &reply);
-                    if let Some(event) = event { send(&out2, event, &[]); }
-                    header["id"] = id;
-                    send(&out2, header, &[]);
-                });
-                continue;
-            }
-            // a document dialog's request that takes long (File ▸ Export PDF writes its PDF, with progress events): run as the request
-            // itself is, on its own thread, then the dialog goes on (dialog_state::document_finished)
-            if let Some(job) = response.as_object_mut().and_then(|o| o.remove("_documentRequest")) {
-                let Some(mut s) = session.lock().expect("shared state must remain unpoisoned after each operation").clone() else {
-                    send(&out, wire::error_reply(&id, "no document open"), &[]);
-                    continue;
-                };
-                if let Some(n) = edit::settle(&s) {
-                    s = Arc::new(n);
-                    *session.lock().expect("shared state must remain unpoisoned after each operation") = Some(s.clone());
-                }
-                // (File ▸ Package's running stage is shown before the thread starts)
-                if let Some(event) = response.as_object_mut().and_then(|o| o.remove("_dialogEvent")) { send(&out, event, &[]); }
-                let out2 = out.clone();
-                std::thread::spawn(move || {
-                    let request = job["requests"][0].clone();
-                    let header = if request["cmd"] == "package" {
-                        // (each progress event of the package also goes into the dialog's values, which the screen is told of)
-                        let progress = |p: &Value| if let Some(event) = dialog_state::document_progress(&s, p) { send(&out2, event, &[]); };
-                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| package::package_with(&request, &s, Some(&out2), &progress)))
-                            .unwrap_or_else(|_| json!({"ok": false, "code": "io", "error": "engine panicked while packaging"}))
-                    } else {
-                        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| print_command(&request, &s, &id, &out2))) {
-                            Ok(Ok(mut v)) => { v["ok"] = json!(true); v }
-                            Ok(Err(e)) => json!({"ok": false, "error": e}),
-                            Err(_) => json!({"ok": false, "error": "engine panicked"}),
-                        }
-                    };
-                    if request["cmd"] == "export" && header["ok"] == true { attach_paths::person_exported(header["result"]["path"].as_str().unwrap_or("")); }
-                    let (mut answer, event) = dialog_state::document_finished(&s, &job, &header);
-                    if let Some(event) = event { send(&out2, event, &[]); }
-                    answer["id"] = id;
-                    send(&out2, answer, &[]);
-                });
-                continue;
-            }
-            // an attached client's Place of a library item: the edit the screen sends with the item (its parts and the library's
-            // folder never travel over MCP) runs here in the app session, as the screen's would (mcp-c6)
-            if mcp && req["cmd"] == "library" && req["action"] == "place" && response["ok"] == true && response["command"].is_object() {
-                let command = response["command"].take();
-                response["_editRequest"] = json!({"cmd": "edit", "label": "placeLibraryAsset", "commands": [command], "selectionChanged": true});
-            }
-            // a dock action (dock_action.rs): the screen applies it and answers later; this request waits for that, not this loop
-            if let Some(mut event) = response.as_object_mut().and_then(|o| o.remove("_screenRequest")) {
-                event["request"] = id.clone();
-                dock_action::wait(&id);
-                send(&out, event, &[]);
-                let out2 = out.clone();
-                std::thread::spawn(move || {
-                    std::thread::sleep(dock_action::SCREEN_WAIT);
-                    if dock_action::give_up(&id) { send(&out2, dock_action::no_screen(&id), &[]); }
-                });
-                continue;
-            }
-            // the screen's answer to a dock action: the reply to the request that waits for it (the screen's own reply follows)
-            if let Some(reply) = response.as_object_mut().and_then(|o| o.remove("_screenReply")) { send(&out, reply, &[]); }
-            if let Some(edit) = response.as_object_mut().and_then(|o| o.remove("_editRequest")) {
-                dialog_values = response.as_object_mut().and_then(|o| o.remove("_dialogValues"));
-                dialog_then = response.as_object_mut().and_then(|o| o.remove("_dialogThen"));
-                req = edit;
-            } else {
-                for key in ["_viewEvent", "_settingsEvent", "_dialogEvent"] {
-                    if let Some(event) = response.as_object_mut().and_then(|o| o.remove(key)) { send(&out, event, &[]); }
-                }
-                response["id"] = id;
-                // a book or library an attached client made appears in the screen's project tree
-                let made = mcp && matches!(req["cmd"].as_str(), Some("book" | "library")) && response["ok"] == true
-                    && attached::file_actions(req["cmd"].as_str().unwrap_or("")).1.contains(&req["action"].as_str().unwrap_or(""));
-                if made {
-                    // (a book exported to PDF: the PDF; else the book or library file it changed)
-                    let written = if req["action"] == "exportPdf" { req["output"].as_str() } else { response["path"].as_str() };
-                    let file = std::path::Path::new(req["root"].as_str().unwrap_or("")).join(written.unwrap_or(""));
-                    send(&out, json!({"event": "external-file", "path": Value::Null, "detail": {"kind": req["cmd"], "file": file, "source": "mcp"}}), &[]);
-                }
-                send(&out, response, &[]);
-                // Preferences ▸ General ▸ Allow LLM connection (MCP) opens or closes the endpoint at once
-                if req["cmd"] == "userSettings" { attach::sync(&requests); }
-                continue;
-            }
-        }
-        if source_queries::dispatch(&req, &out) { continue; }
-        if let Some(reply) = pdf_presets::handle(&req) {
-            send(&out, reply, &[]);
-            continue;
-        }
-        let cmd = req["cmd"].as_str().unwrap_or("");
-        let Some((_, route)) = REQUESTS.iter().find(|(name, _)| *name == cmd) else {
-            send(&out, wire::error_reply(&id, format!("unknown cmd {cmd}")), &[]);
-            continue;
-        };
-        match route {
-            RequestRoute::Handle(handle) => {
-                handle(&context, requests::Request { id, req, mcp, dialog_values, dialog_then });
-            }
-            RequestRoute::Quit => break,
-        }
-    }
-    ai.shutdown(&context);
-    attach::shutdown();
+    let tx = render_workers::start(&out, &profiles);
+    request_loop::run(requests::Context {
+        out: &out, session: &session, font_pool: &font_pool, profiles: &profiles, tx: &tx,
+    });
 }
+
+// The command catalog reads these wire names from the request registry.
+const REQUESTS: &[(&str, RequestRoute)] = request_table! {
+    "selfCheck" => RequestRoute::Handle(requests::self_check),
+    "open" => RequestRoute::Handle(requests::open_document),
+    "render" => RequestRoute::Handle(requests::render),
+    "info" => RequestRoute::Handle(requests::info),
+    "links" => RequestRoute::Handle(requests::print),
+    "preflight" => RequestRoute::Handle(requests::print),
+    "export" => RequestRoute::Handle(requests::print),
+    "inks" => RequestRoute::Handle(requests::print),
+    "inkAt" => RequestRoute::Handle(requests::print),
+    "textHit" => RequestRoute::Handle(requests::text),
+    "textCaret" => RequestRoute::Handle(requests::text),
+    "textSelection" => RequestRoute::Handle(requests::text),
+    "textStory" => RequestRoute::Handle(requests::text),
+    "textCursor" => RequestRoute::Handle(requests::text),
+    "textFormat" => RequestRoute::Handle(requests::text),
+    "textCopy" => RequestRoute::Handle(requests::text),
+    "textNavigate" => RequestRoute::Handle(requests::text),
+    "styleInfo" => RequestRoute::Handle(requests::text),
+    "styleShortcut" => RequestRoute::Handle(requests::text),
+    "textFind" => RequestRoute::Handle(requests::text),
+    "textLayout" => RequestRoute::Handle(requests::text),
+    "textMarks" => RequestRoute::Handle(requests::text),
+    "tableHit" => RequestRoute::Handle(requests::text),
+    "tableCells" => RequestRoute::Handle(requests::text),
+    "tableInfo" => RequestRoute::Handle(requests::text),
+    "tableLines" => RequestRoute::Handle(requests::text),
+    "documentInfo" => RequestRoute::Handle(requests::inspect),
+    "pageItems" => RequestRoute::Handle(requests::inspect),
+    "package" => RequestRoute::Handle(requests::package),
+    "packagePlan" => RequestRoute::Handle(requests::package),
+    "projectCreate" => RequestRoute::Handle(requests::project),
+    "projectInfo" => RequestRoute::Handle(requests::project),
+    "newDocumentFonts" => RequestRoute::Handle(requests::new_document_fonts),
+    "documentNew" => RequestRoute::Handle(requests::new_document),
+    "importPlan" => RequestRoute::Handle(requests::import),
+    "importRun" => RequestRoute::Handle(requests::import),
+    "importCancel" => RequestRoute::Handle(requests::import_cancel),
+    "edit" => RequestRoute::Handle(requests::edit),
+    "undo" => RequestRoute::Handle(requests::edit),
+    "redo" => RequestRoute::Handle(requests::edit),
+    "historyDelete" => RequestRoute::Handle(requests::edit),
+    "historyClear" => RequestRoute::Handle(requests::edit),
+    "editState" => RequestRoute::Handle(requests::edit),
+    "labels" => RequestRoute::Handle(requests::edit),
+    "selectionSize" => RequestRoute::Handle(requests::edit),
+    "effects" => RequestRoute::Handle(requests::edit),
+    "copy" => RequestRoute::Handle(requests::edit),
+    "debugDigest" => RequestRoute::Handle(requests::edit),
+    "conveyor" => RequestRoute::Handle(requests::conveyor),
+    "save" => RequestRoute::Handle(requests::save),
+    "saveCopy" => RequestRoute::Handle(requests::save),
+    "dataMergeCreate" => RequestRoute::Handle(requests::save),
+    "dataMergeExportPdf" => RequestRoute::Handle(requests::save),
+    "historyNewDocument" => RequestRoute::Handle(requests::save),
+    "exportIdml" => RequestRoute::Handle(requests::save),
+    "lockOverride" => RequestRoute::Handle(requests::save),
+    "projectStatus" => RequestRoute::Handle(requests::save),
+    "close" => RequestRoute::Handle(requests::close),
+    "packageCancel" => RequestRoute::Handle(requests::package_cancel),
+    "quit" => RequestRoute::Quit,
+};

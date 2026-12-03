@@ -135,11 +135,14 @@ fn svg_units() {
 /// operators; written with a correct cross-reference table, or with wrong offsets that
 /// force the repair scan.
 fn pdf(broken_xref: bool) -> Vec<u8> {
-    let content = "q 1 0 0 rg 0 0 10 10 re f /CS0 cs 1 scn Q";
+    pdf_with_colors(broken_xref, "/CS0 [/Separation /PANTONE#20280#20C /DeviceCMYK 6 0 R]", "q 1 0 0 rg 0 0 10 10 re f /CS0 cs 1 scn Q")
+}
+
+fn pdf_with_colors(broken_xref: bool, resources: &str, content: &str) -> Vec<u8> {
     let objs: Vec<String> = vec![
         "<< /Type /Catalog /Pages 2 0 R >>".into(),
         "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 600 800] >>".into(),
-        "<< /Type /Page /Parent 2 0 R /CropBox [10 10 590 790] /Contents 5 0 R /Resources << /ColorSpace << /CS0 [/Separation /PANTONE#20280#20C /DeviceCMYK 6 0 R] >> >> >>".into(),
+        format!("<< /Type /Page /Parent 2 0 R /CropBox [10 10 590 790] /Contents 5 0 R /Resources << /ColorSpace << {resources} >> >> >>"),
         "<< /Type /Page /Parent 2 0 R /Rotate 90 /TrimBox [20 20 580 780] >>".into(),
         format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()),
         "<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [1 0.7 0 0.2] /N 1 >>".into(),
@@ -159,6 +162,31 @@ fn pdf(broken_xref: bool) -> Vec<u8> {
     let start = if broken_xref { xref + 3 } else { xref };
     out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n", objs.len() + 1).as_bytes());
     out
+}
+
+#[test]
+fn pdf_color_names_in_resources_and_content() {
+    use ColorSpace::{Cmyk, Gray, Lab, Rgb};
+
+    for (name, resource, content) in [
+        ("DeviceRGB", Some(Rgb), Some(Rgb)), ("RGB", Some(Rgb), Some(Rgb)),
+        ("DeviceCMYK", Some(Cmyk), Some(Cmyk)), ("CMYK", Some(Cmyk), Some(Cmyk)),
+        ("DeviceGray", Some(Gray), Some(Gray)), ("G", Some(Gray), Some(Gray)),
+        ("CalRGB", Some(Rgb), None), ("CalGray", Some(Gray), None),
+        ("Lab", Some(Lab), None), ("Pattern", None, None),
+    ] {
+        for (dictionary, stream, expected) in [
+            (format!("/CS0 /{name}"), String::new(), resource),
+            (String::new(), format!("/{name} cs"), content),
+            (String::new(), format!("/{name} CS"), content),
+            (String::new(), format!("BI /W 1 /H 1 /BPC 8 /CS /{name} ID x EI"), content),
+        ] {
+            let bytes = pdf_with_colors(false, &dictionary, &stream);
+            let colors = probe(&tmp("color-names.pdf", &bytes)).unwrap().vector_colors.unwrap();
+            assert!(colors.content_scanned);
+            assert_eq!(colors.spaces, expected.as_slice(), "{dictionary} {stream}");
+        }
+    }
 }
 
 #[test]

@@ -86,8 +86,10 @@ fn main() {
     let started = Instant::now();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut positional = Vec::new();
+    let accelerated = std::env::var("FOLIO_ACCEL").as_deref() != Ok("off");
     let mut opts = ExportOptions {
-        reuse_image_rows: std::env::var("FOLIO_ACCEL").as_deref() != Ok("off"),
+        reuse_image_rows: accelerated,
+        reuse_inline_items: accelerated,
         ..ExportOptions::default()
     };
     let mut report_path: Option<PathBuf> = None;

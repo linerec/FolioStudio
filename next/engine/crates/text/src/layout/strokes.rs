@@ -17,7 +17,7 @@
 //!   border's box runs clockwise, so its first stripe is outside.
 //!
 //! Gap colours: a table stroke carries its gap colour (`CellStroke::gap`, [Paper] unless set: a white gap shows over a cell's fill) and
-//! tables.rs paints it under the pattern; a paragraph rule or border carries its gap colour too (`gap_paint`: structures.rs paints a solid bar or stroke of the same
+//! tables/shapes.rs paints it under the pattern; a paragraph rule or border carries its gap colour too (`gap_paint`: structures.rs paints a solid bar or stroke of the same
 //! extent under the pattern; InDesign 2025 reads the same IDML attributes, `ParagraphBorderGapColor`/`GapTint`/`GapOverprint`, `RuleAboveGap…`).
 
 use folio_model::geom::{self, CornerAdjust, StrokePattern, StrokeSpec};

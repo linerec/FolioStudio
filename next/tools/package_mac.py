@@ -1,4 +1,4 @@
-"""Windows-hosted Mac packaging. Downloaded archives are data, never installer scripts.
+"""Mac packaging on Windows and macOS. Downloaded archives are data, never installer scripts.
 
 Keep this separate so the Windows builder's assembly/deployment stays unchanged.
 Sources: github.com/electron/electron/releases and
@@ -7,6 +7,7 @@ github.com/indygreg/apple-platform-rs/releases (rcodesign 0.29.0).
 import hashlib
 import json
 import os
+import platform
 from pathlib import Path, PurePosixPath
 import plistlib
 import re
@@ -15,6 +16,7 @@ import stat
 import struct
 import subprocess
 import sys
+import tarfile
 import urllib.request
 import zipfile
 from mac_signatures import signature, verify_code, verify_resources
@@ -54,21 +56,40 @@ def verified_download(base, name, sums, cache):
     return path
 
 
+def mac_host():
+    """The Rust target of this machine when it is a Mac that can build natively, else None."""
+    if sys.platform != 'darwin':
+        return None
+    machine = platform.machine()
+    if machine not in ('arm64', 'x86_64'):
+        raise RuntimeError(f'Unsupported Mac host architecture: {machine}')
+    return ARCHES['arm64' if machine == 'arm64' else 'x64'][0]
+
+
 def rcodesign(p):
     base = f'https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign/{SIGN_VERSION}/'
-    name = f'apple-codesign-{SIGN_VERSION}-x86_64-pc-windows-msvc.zip'
+    host = mac_host()
+    asset = f'{host}.tar.gz' if host else 'x86_64-pc-windows-msvc.zip'
+    name = f'apple-codesign-{SIGN_VERSION}-{asset}'
     cache = Path(p.WORK) / 'downloads'
     sums = download(base + name + '.sha256', cache / (name + '.sha256')).read_text()
     # Release sidecars contain just the digest on some versions.
     expected = sums.split()[0]
     archive = verified_download(base, name, f'{expected}  {name}', cache)
-    tool = Path(p.WORK) / 'tools' / f'rcodesign-{SIGN_VERSION}' / 'rcodesign.exe'
-    with zipfile.ZipFile(archive) as z:
-        entry = next(n for n in z.namelist() if n.endswith('/rcodesign.exe') or n == 'rcodesign.exe')
-        binary = z.read(entry)
+    tool = Path(p.WORK) / 'tools' / f'rcodesign-{SIGN_VERSION}' / ('rcodesign' if host else 'rcodesign.exe')
+    if host:
+        with tarfile.open(archive, 'r:gz') as tar:
+            entry = next(m for m in tar if m.isfile() and PurePosixPath(m.name).name == tool.name)
+            binary = tar.extractfile(entry).read()
+    else:
+        with zipfile.ZipFile(archive) as z:
+            entry = next(n for n in z.namelist() if n.endswith('/rcodesign.exe') or n == 'rcodesign.exe')
+            binary = z.read(entry)
     tool.parent.mkdir(parents=True, exist_ok=True)
     if not tool.exists() or tool.read_bytes() != binary:
         tool.write_bytes(binary)
+    if host:
+        tool.chmod(0o755)
     return tool
 
 
@@ -162,11 +183,13 @@ def build(p, arch):
     target_dir = Path(os.environ.get('FOLIO_PACKAGE_TARGET') or Path(p.NEXT) / 'engine/target')
     reader_dir = target_dir / 'mac-reader'
     print(f'building {target}', flush=True)
-    run_logged(p, ['cargo', 'zigbuild', '--release', '--locked', '--manifest-path',
+    # On a Mac the host toolchain links its own architecture; Zig is only for cross builds.
+    cargo = 'build' if mac_host() == target else 'zigbuild'
+    run_logged(p, ['cargo', cargo, '--release', '--locked', '--manifest-path',
                   Path(p.NEXT) / 'engine/Cargo.toml', '-p', 'folio-engine',
                   '--bin', 'folio-engine', '--bin', 'folio-mcp',
                   '--target', target, '--target-dir', target_dir], f'mac-engine-{arch}.log', env)
-    run_logged(p, ['cargo', 'zigbuild', '--release', '--locked', '--manifest-path',
+    run_logged(p, ['cargo', cargo, '--release', '--locked', '--manifest-path',
                   Path(p.REPO) / 'native/indd-reader/Cargo.toml',
                   '--target', target, '--target-dir', reader_dir], f'mac-reader-{arch}.log', env)
     return {'engine': target_dir / target / 'release/folio-engine',
@@ -229,7 +252,7 @@ def assemble(p, arch, built, dist, tool):
         helpers.append(helper.rename(helper.with_name(new + '.app')))
     appdir = res / 'app'
     (appdir / 'electron').mkdir(parents=True)
-    (appdir / 'package.json').write_text(json.dumps({k: pkg[k] for k in ('name', 'version', 'main')}, indent=1), encoding='utf-8')
+    (appdir / 'package.json').write_text(json.dumps({k: pkg[k] for k in ('name', 'productName', 'version', 'main')}, indent=1), encoding='utf-8')
     # every main-process module (main.cjs requires its siblings)
     for name in sorted(n.name for n in (Path(p.APP) / 'electron').glob('*.cjs')):
         shutil.copy2(Path(p.APP) / 'electron' / name, appdir / 'electron' / name)
@@ -351,7 +374,7 @@ README = '''Folio Studio — Mac 시험판
 ========================
 
 macOS {minimum} 이상. Apple 개발자 서명·공증 없이 ad-hoc 서명한 시험판입니다.
-Windows에서 교차 빌드하고 서명·아키텍처·압축 속성을 검사했습니다. 실제 Mac 실행은 아직 확인하지 못했습니다.
+{host_build} 서명·아키텍처·압축 속성을 검사했습니다. 실제 Mac 실행은 아직 확인하지 못했습니다.
 
 설치
 1. 시놀로지 동기화가 끝난 다음 이 파일을 Mac의 다운로드 폴더로 복사합니다.
@@ -435,7 +458,7 @@ def main(p, args, info_base):
         (Path(p.WORK) / 'logs' / f'mac-machos-{arch}.json').write_text(json.dumps(binaries, indent=1), encoding='utf-8')
         print(f'verified {archive}: {archive.stat().st_size:,} bytes; {checked}', flush=True)
     minimum = next(iter(builds.values()))['minimumMacOS']
-    readme = README.format(minimum=minimum)
+    readme = README.format(minimum=minimum, host_build='Mac에서 빌드하고' if mac_host() else 'Windows에서 교차 빌드하고')
     pkg_name = read_json(Path(p.APP) / 'package.json')['name']
     readme = readme.replace('Application Support/folio-studio-next/', f'Application Support/{pkg_name}/')
     (out / 'README.txt').write_text(readme, encoding='utf-8-sig')

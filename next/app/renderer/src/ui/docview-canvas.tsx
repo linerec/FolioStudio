@@ -44,7 +44,7 @@ type PageCanvasProps = {
   showContentGrabber: boolean;
   marks: import('../features/view/marks').ViewMarks | null;
   liveEdit: { id: string; corners: import('../inspect').Corner[] } | null;
-  brackets: import('../features/tools/useTextPathBrackets').BracketView | null;
+  brackets: import('../features/tools/textpath-brackets').BracketView | null;
   linkBadges: import('./overlay').BadgeLinks | null;
   marquee: [number, number, number, number] | null;
   measure: number[] | null;

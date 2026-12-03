@@ -93,3 +93,43 @@ fn the_sizes_stay_without_the_option_and_a_frame_that_cannot_be_adjusted_refuses
     assert!(err.to_string().contains("several columns"), "{err}");
     assert_eq!(e.parts(), &before, "nothing changed");
 }
+
+#[test]
+fn the_frame_selects_the_story_even_if_the_metrics_name_another() {
+    let mut e = fixture();
+    let fit = folio_text::fontfit::FrameFit {
+        story: "another-story".into(),
+        width: 240.0,
+        size: 12.0,
+        leading: None,
+        e: 2.8,
+        paragraphs: vec![(2, 100.0)],
+    };
+    let input = metrics(&e, "u180", &serde_json::json!({ "Ok": fit }).to_string());
+    e.apply("adjust", &[adjust(Some(input), true)]).unwrap();
+    assert!(!sizes(&e).is_empty());
+}
+
+#[test]
+fn frame_metrics_require_a_string_story_before_applying_the_edit() {
+    let mut e = fixture();
+    let before = e.parts().clone();
+    let invalid_stories = [None, Some(serde_json::Value::Null), Some(serde_json::json!(42))];
+    for story in invalid_stories {
+        let mut frame = serde_json::json!({
+            "width": 240.0,
+            "size": 12.0,
+            "leading": null,
+            "e": 2.8,
+            "paragraphs": [[2, 100.0]]
+        });
+        if let Some(value) = story {
+            frame["story"] = value;
+        }
+        let input = metrics(&e, "u180", &serde_json::json!({ "Ok": frame }).to_string());
+        let err = e.apply("invalid metrics", &[adjust(Some(input), true)]).unwrap_err();
+        assert_eq!(err.code, "invalid");
+        assert!(err.message.starts_with("fit_metrics:"), "{err}");
+        assert_eq!(e.parts(), &before);
+    }
+}

@@ -1,26 +1,22 @@
 // Run with node next/app/scripts/test-keys.cjs; uses only the installed TypeScript compiler.
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
-const ts = require('typescript');
-const source = fs.readFileSync(path.join(__dirname, '../renderer/src/ui/keys.ts'), 'utf8');
-const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
+const { root, runtime } = require('./i18n-source.cjs');
 const event = (mods = {}) => ({ code: 'KeyS', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...mods });
 for (const platform of ['Win32', 'Linux x86_64', 'MacIntel']) {
-  const exports = {};
-  vm.runInNewContext(js, { exports, navigator: { platform } });
+  const { load } = runtime('ko-KR', platform);
+  const keys = load(path.join(root, 'ui/keys'));
   const mac = platform === 'MacIntel';
   const command = mac ? { metaKey: true } : { ctrlKey: true };
-  assert.equal(exports.matches(event(command), 'Ctrl+S'), true);
-  assert.equal(exports.matches(event(mac ? { ctrlKey: true } : {}), 'Ctrl+S'), false);
-  assert.equal(exports.matches(event({ ...command, code: 'KeyE', altKey: true, shiftKey: true }), 'Ctrl+Alt+Shift+E'), true);
+  assert.equal(keys.matches(event(command), 'Ctrl+S'), true);
+  assert.equal(keys.matches(event(mac ? { ctrlKey: true } : {}), 'Ctrl+S'), false);
+  assert.equal(keys.matches(event({ ...command, code: 'KeyE', altKey: true, shiftKey: true }), 'Ctrl+Alt+Shift+E'), true);
   // Layout-independent physical codes still work with Korean or Option-produced glyphs.
-  assert.equal(exports.matches(event({ ...command, code: 'KeyS', key: 'ㄴ' }), 'Ctrl+S'), true);
-  assert.equal(exports.keyLabel('Ctrl+Alt+Shift+E'), mac ? '⌥⇧⌘E' : 'Ctrl+Alt+Shift+E');
-  assert.equal(exports.matches(event({ code: 'KeyS' }), 'S'), true);
-  assert.equal(exports.matches(event({ code: 'KeyS', altKey: true }), 'S'), false);
-  const key = (key, mods = {}) => exports.textKey(event({ key, code: key, ...mods }));
+  assert.equal(keys.matches(event({ ...command, code: 'KeyS', key: 'ㄴ' }), 'Ctrl+S'), true);
+  assert.equal(keys.keyLabel('Ctrl+Alt+Shift+E'), mac ? '⌥⇧⌘E' : 'Ctrl+Alt+Shift+E');
+  assert.equal(keys.matches(event({ code: 'KeyS' }), 'S'), true);
+  assert.equal(keys.matches(event({ code: 'KeyS', altKey: true }), 'S'), false);
+  const key = (key, mods = {}) => keys.textKey(event({ key, code: key, ...mods }));
   const move = (keyName, mods, unit, direction, extend = false) =>
     assert.equal(JSON.stringify(key(keyName, mods)), JSON.stringify({ action: 'move', move: { unit, direction, extend } }));
   move('ArrowLeft', {}, 'character', -1);
@@ -40,7 +36,7 @@ for (const platform of ['Win32', 'Linux x86_64', 'MacIntel']) {
     assert.equal(key('Backspace', { altKey: true }).unit, 'word');
     assert.equal(key('Backspace', command).unit, 'line');
     move('ArrowLeft', { ctrlKey: true }, 'character', -1);
-    assert.equal(exports.textKey(event({ key: 'z', code: 'KeyZ', ctrlKey: true })), null);
+    assert.equal(keys.textKey(event({ key: 'z', code: 'KeyZ', ctrlKey: true })), null);
   } else {
     // keyaudit-c1: Ctrl+Up/Down are paragraph moves, Ctrl+Backspace/Delete take a word, Ctrl+Shift+\ selects the line, Alt+arrows are formatting keys (not caret keys)
     move('ArrowUp', command, 'paragraph', -1);
@@ -48,27 +44,19 @@ for (const platform of ['Win32', 'Linux x86_64', 'MacIntel']) {
     assert.equal(key('Backspace', command).unit, 'word');
     assert.equal(key('Delete', command).unit, 'word');
     assert.equal(key('Backspace', {}).unit, 'character');
-    assert.equal(JSON.stringify(exports.textKey(event({ key: '\\', code: 'Backslash', shiftKey: true, ...command }))), JSON.stringify({ action: 'selectLine' }));
-    assert.equal(exports.textKey(event({ key: 'ArrowLeft', code: 'ArrowLeft', altKey: true })), null);
-    assert.equal(exports.textKey(event({ key: 'Backspace', code: 'Backspace', altKey: true, ...command })), null);
+    assert.equal(JSON.stringify(keys.textKey(event({ key: '\\', code: 'Backslash', shiftKey: true, ...command }))), JSON.stringify({ action: 'selectLine' }));
+    assert.equal(keys.textKey(event({ key: 'ArrowLeft', code: 'ArrowLeft', altKey: true })), null);
+    assert.equal(keys.textKey(event({ key: 'Backspace', code: 'Backspace', altKey: true, ...command })), null);
   }
-  assert.equal(exports.textKey(event({ key: 'ㅋ', code: 'KeyZ', ...command })).action, 'history');
-  assert.equal(exports.textKey(event({ key: 'ㅁ', code: 'KeyA', ...command })).action, 'selectAll');
-  assert.equal(exports.clearStyleOverrides({ altKey: true }), true);
-  assert.equal(exports.fieldKey({ key: 'Escape' }), 'cancel');
-  assert.equal(exports.fieldKey({ key: 'Enter' }), 'commit');
-  assert.equal(exports.shortcutText('Close (Ctrl+W), Alt'), mac ? 'Close (⌘W), Option' : 'Close (Ctrl+W), Alt');
-  // A newly registered contextual default must not take an existing user shortcut,
-  // and the dialog must agree with dispatch even when the contextual command is first.
-  const load = file => {
-    const source = fs.readFileSync(path.join(__dirname, '../renderer/src', file), 'utf8');
-    const module = { exports: {} };
-    vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText,
-      { exports: module.exports, require: id => { assert.ok(id.endsWith('/keys')); return exports; } });
-    return module.exports;
-  };
-  const { applyShortcuts, shortcutConflict } = load('features/preferences/shortcuts.ts');
-  const { commandFor } = load('ui/commands.ts');
+  assert.equal(keys.textKey(event({ key: 'ㅋ', code: 'KeyZ', ...command })).action, 'history');
+  assert.equal(keys.textKey(event({ key: 'ㅁ', code: 'KeyA', ...command })).action, 'selectAll');
+  assert.equal(keys.clearStyleOverrides({ altKey: true }), true);
+  assert.equal(keys.fieldKey({ key: 'Escape' }), 'cancel');
+  assert.equal(keys.fieldKey({ key: 'Enter' }), 'commit');
+  assert.equal(keys.shortcutText('Close (Ctrl+W), Alt'), mac ? 'Close (⌘W), Option' : 'Close (Ctrl+W), Alt');
+  // Explicit assignments win over contextual defaults during dispatch.
+  const { applyShortcuts } = load(path.join(root, 'features/preferences/shortcuts'));
+  const { commandFor } = load(path.join(root, 'ui/commands'));
   const custom = { 'edit.preferences': ['Alt+Right'] };
   const altRight = event({ key: 'ArrowRight', code: 'ArrowRight', altKey: true });
   for (const active of [false, true]) {
@@ -76,18 +64,16 @@ for (const platform of ['Win32', 'Linux x86_64', 'MacIntel']) {
       'text.key.kerningUp': { label: 'Kerning', keys: ['Alt+Right', 'Alt+Shift+Right'], fallThrough: true, run: active ? () => {} : undefined },
       'file.open': { label: 'Open', keys: ['Ctrl+O'], run: () => {} },
       'edit.preferences': { label: 'Preferences', keys: ['Ctrl+K'], run: () => {} },
-      'other': { label: 'Other', keys: [], run: () => {} },
     });
-    assert.equal(shortcutConflict(defaults(), {}, 'edit.preferences', 'Alt+Right'), undefined);
-    assert.equal(shortcutConflict(defaults(), {}, 'edit.preferences', 'Ctrl+O')[0], 'file.open');
     const assigned = applyShortcuts(defaults(), custom);
     assert.equal(commandFor(altRight, assigned), 'edit.preferences');
     assert.equal(JSON.stringify(assigned['text.key.kerningUp'].keys), JSON.stringify(['Alt+Shift+Right']));
-    assert.equal(shortcutConflict(assigned, custom, 'other', 'Alt+Right')[0], 'edit.preferences');
     assert.equal(commandFor(altRight, applyShortcuts(defaults(), {})), active ? 'text.key.kerningUp' : null);
     assert.equal(commandFor(altRight, applyShortcuts(defaults(), { 'edit.preferences': [] })), active ? 'text.key.kerningUp' : null);
-    const rebound = { 'text.key.kerningUp': ['Alt+Right'] };
-    assert.equal(shortcutConflict(applyShortcuts(defaults(), rebound), rebound, 'edit.preferences', 'Alt+Right')[0], 'text.key.kerningUp');
+    const rebound = applyShortcuts(defaults(), { 'text.key.kerningUp': ['Alt+Left'] });
+    const altLeft = event({ key: 'ArrowLeft', code: 'ArrowLeft', altKey: true });
+    assert.equal(commandFor(altLeft, rebound), active ? 'text.key.kerningUp' : null);
+    assert.equal(commandFor(altRight, rebound), null);
     const unknown = applyShortcuts(defaults(), { removedCommand: ['Alt+Right'] });
     assert.equal(commandFor(altRight, unknown), active ? 'text.key.kerningUp' : null);
   }

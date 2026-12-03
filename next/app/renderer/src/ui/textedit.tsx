@@ -4,6 +4,7 @@ import { t as tr } from '../i18n';
 // its indexes are Unicode scalars; arrows and deletion advance whole graphemes.
 import { useContext, useEffect, useRef, useState } from 'react';
 import { commandKey, textKey, verticalMove } from './keys';
+import { scalarCount, textBoundary, wordRangeAt } from './text-boundaries';
 import { movedCell, type CellMove } from './tablekeys';
 import { cellSizeCommands, cellSizeLabel, type CellSizeStep } from './tablekeysize';
 import { PreviewEditContext, type PreviewPort } from './controls/usePreviewEdit';
@@ -77,27 +78,12 @@ type Options = {
   selectFrame: (frame: string, page: number) => void;
   enterTool: () => void; exitTool: () => void; note: (message: string) => void;
 };
-const count = (s: string) => Array.from(s).length;
-const segmenter = new Intl.Segmenter('ko', { granularity: 'grapheme' });
-const words = new Intl.Segmenter('ko', { granularity:'word' });
-function wordRanges(text:string) {
-  let at=0; return [...words.segment(text)].map((s)=>{const start=at;at+=count(s.segment);return {start,end:at,word:s.isWordLike};});
-}
 // A fragment stays inside its source document. Only our own clipboard token restores
 // formatting; external/system text is always inserted as plain text.
 let clipboard: {token:string;document:string;fragment:TextFragment}|null=null;
 // Edit ▸ Paste without Formatting: the next paste drops the copied formatting, so the text takes
 // the formatting where it lands (as typing does).
 let plainPaste=false;
-function boundary(text: string, at: number, direction: -1 | 1) {
-  const stops = [0]; let n = 0;
-  for (const part of segmenter.segment(text)) { n += count(part.segment); stops.push(n); }
-  return direction < 0 ? stops.filter((s) => s < at).at(-1) ?? 0 : stops.find((s) => s > at) ?? n;
-}
-function wordBoundary(text: string, at: number, direction: -1 | 1) {
-  const stops=wordRanges(text).filter(w=>w.word).map(w=>w.start);
-  return direction<0 ? stops.filter(i=>i<at).at(-1)??0 : stops.find(i=>i>at)??count(text);
-}
 
 export function useTextEditor(options: Options) {
   const opts = useRef(options); opts.current = options;
@@ -148,7 +134,7 @@ export function useTextEditor(options: Options) {
   const enterCell = async (sel: Omit<TableSelection, 'from' | 'to' | 'info'> & { cursor: string }, select: boolean) => {
     const info = await textStory(sel.cursor);
     await textCursor(sel.cursor);
-    const at = count(info.text);
+    const at = scalarCount(info.text);
     session.current = { story: sel.cursor, frame: sel.frame, page: sel.page, at, anchor: select ? 0 : at, text: info.text, affinity: 'downstream' };
     desiredX.current = undefined;
     await selectCells(sel);
@@ -377,7 +363,7 @@ export function useTextEditor(options: Options) {
     goToFootnote:()=>goToFootnote(),
     goToEndnote:()=>goToFootnote(true),
     clipboard:how=>{focus();plainPaste=how==='pastePlain';void window.folio.clipboardCommand(how==='pastePlain'?'paste':how).catch(e=>{plainPaste=false;opts.current.note(String(e));});},
-    selectAll:()=>enqueue(async()=>{const s=session.current;if(s){s.anchor=0;s.at=count(s.text);await textCursor(s.story);await refresh();focus();}}),
+    selectAll:()=>enqueue(async()=>{const s=session.current;if(s){s.anchor=0;s.at=scalarCount(s.text);await textCursor(s.story);await refresh();focus();}}),
     clear:()=>replace(''),
     insertGlyph:(text,props)=>replace(text,undefined,undefined,'character',props),
     insertGlyphById:(family,style,glyph)=>insertGlyphById(family,style,glyph),
@@ -489,13 +475,13 @@ export function useTextEditor(options: Options) {
     const info = await textStory(hit.story);
     await textCursor(hit.story);
     // Snap a hit inside a multi-scalar grapheme to its leading boundary.
-    const at = boundary(info.text, hit.at + 1, -1);
+    const at = textBoundary(info.text, hit.at + 1, 'character', -1);
     session.current = { ...hit, at, anchor: extend && old?.story === hit.story ? old.anchor : at, text: info.text, affinity: 'downstream' };
     typedRun.current = 0; // a click puts the caret somewhere new: the word before it was not typed (arrow keys keep the count, measured)
     desiredX.current=undefined;
     const s=session.current;
     if(clicks===2) {
-      const word=wordRanges(info.text).find(w=>w.start<=at&&at<w.end);
+      const word = wordRangeAt(info.text, at);
       if(word){s.anchor=word.start;s.at=word.end;}
     } else if(clicks===3 && opts.current.tripleClickSelectsLine !== false) {
       const g=await textSelection(s.story,at,at);
@@ -517,13 +503,13 @@ export function useTextEditor(options: Options) {
     if (lo === hi && deletion) {
       const caret=unit==='line' ? (await textSelection(s.story,s.anchor,s.at,s.affinity)).caret : null;
       const at=unit==='line' ? (deletion<0 ? caret?.lineStart??lo : caret?.lineEnd??hi)
-        : unit==='word' ? wordBoundary(s.text,s.at,deletion) : boundary(s.text,s.at,deletion);
+        : textBoundary(s.text, s.at, unit, deletion);
       if (deletion < 0) lo = at; else hi = at;
     }
     const commands: EditCommand[] = [];
     // Typing rules (Edit ▸ Spelling ▸ Autocorrect, typographer's quotes): the engine says whether typing this text changes the word it finishes or a
     // quote (typeText does it, in one step; a corrected word and the character that finished it are two steps, as in InDesign)
-    let caretAt = lo + count(text);
+    let caretAt = lo + scalarCount(text);
     const typing = typed && lo === hi && !deletion && !fragment && !props && !!text;
     const rule = typing && typedAutoCorrect.current ? await typedAutoCorrect.current(s.story, lo, text, typedRun.current).catch(() => null) : null;
     if (typing) typedRun.current = rule ? rule.run : 0;
@@ -534,11 +520,11 @@ export function useTextEditor(options: Options) {
     if (corrected?.split?.typedFirst) {
       // Enter: the paragraph break goes in first and the correction after it (InDesign: the first undo takes the correction back, the break stays)
       commands.push({ op: 'insertText', story: s.story, at: lo, text });
-      caretAt = lo + count(text);
+      caretAt = lo + scalarCount(text);
       followUp = corrected.split;
     } else if (corrected?.split) {
       // the correction is its own undo step; the typed character goes in as the next one (through the common path below)
-      const sp = corrected.split, first = cursorState(s), wordEnd = sp.start + count(sp.word);
+      const sp = corrected.split, first = cursorState(s), wordEnd = sp.start + scalarCount(sp.word);
       const fixed = await opts.current.edit(tr('자동 고침'), [{ op: 'deleteText', story: s.story, start: sp.start, end: sp.end }, { op: 'insertText', story: s.story, at: sp.start, text: sp.word }]);
       if (!fixed) return;
       knownRev.current = fixed.rev;
@@ -553,7 +539,7 @@ export function useTextEditor(options: Options) {
       if (lo !== hi) commands.push({ op: 'deleteText', story: s.story, start: lo, end: hi });
       if (text) commands.push(fragment ? {op:'pasteText',story:s.story,at:lo,fragment} : { op: 'insertText', story: s.story, at: lo, text });
       if (smart && opts.current.smartSpacing !== false && (text || lo !== hi)) {
-        commands.push({ op: 'adjustSpacing', story: s.story, start: lo, end: lo + count(text) });
+        commands.push({ op: 'adjustSpacing', story: s.story, start: lo, end: lo + scalarCount(text) });
         // the caret follows the space the engine puts before a pasted word, or the space it takes away before the cut (text/smart_spacing.rs)
         const chars = Array.from(s.text), word = (c?: string) => !!c && /[\p{L}\p{N}_]/u.test(c);
         const before = chars[lo - 1], after = chars[hi];
@@ -561,7 +547,7 @@ export function useTextEditor(options: Options) {
         else if (!text && before === ' ' && after !== ' ' && (after === undefined || after === String.fromCharCode(0x2029) || /[.,;:!?)\]}…。、\r\n]/.test(after))) caretAt -= 1;
       }
     }
-    if (text && props) commands.push({op:'textFormat',story:s.story,start:lo,end:lo+count(text),props});
+    if (text && props) commands.push({op:'textFormat',story:s.story,start:lo,end:lo+scalarCount(text),props});
     if (!commands.length) return;
     const before = cursorState(s);
     const r = await opts.current.edit(text ? tr("글 입력") : tr("글 삭제"), commands);
@@ -715,7 +701,7 @@ export function useTextEditor(options: Options) {
     e.preventDefault();
     if (intent.action==='history') { history(intent.redo); return; }
     if (intent.action==='selectAll') {
-      e.preventDefault(); enqueue(async () => { const s=session.current; if (s) {s.anchor=0;s.at=count(s.text);await textCursor(s.story);await refresh();} }); return;
+      e.preventDefault(); enqueue(async () => { const s=session.current; if (s) {s.anchor=0;s.at=scalarCount(s.text);await textCursor(s.story);await refresh();} }); return;
     }
     if (intent.action==='selectLine') {
       enqueue(async () => {
@@ -736,7 +722,7 @@ export function useTextEditor(options: Options) {
         const g = await textSelection(s.story, s.anchor, s.at, s.affinity);
         const { unit, direction:dir, extend:shiftKey } = g.vertical ? verticalMove(intent.move) : intent.move;
         if (unit==='line' || unit==='story') {
-          s.at = unit==='story' ? (dir<0 ? 0 : count(s.text)) : (dir<0 ? g.caret?.lineStart ?? 0 : g.caret?.lineEnd ?? count(s.text));
+          s.at = unit==='story' ? (dir<0 ? 0 : scalarCount(s.text)) : (dir<0 ? g.caret?.lineStart ?? 0 : g.caret?.lineEnd ?? scalarCount(s.text));
           s.affinity = dir>0 ? 'upstream' : 'downstream';
         } else if (unit==='paragraph') {
           // the start of the paragraph before the caret (the one before that when already at a start), or of the next paragraph
@@ -749,7 +735,7 @@ export function useTextEditor(options: Options) {
           const n=await textNavigate(s.story,s.at,dir<0?'up':'down',s.affinity,desiredX.current);
           s.at=n.at;s.affinity=n.affinity;desiredX.current=n.x;
         } else {
-          const next=unit==='word' ? wordBoundary(s.text,s.at,dir) : boundary(s.text,s.at,dir);
+          const next = textBoundary(s.text, s.at, unit, dir);
           s.at = !shiftKey && s.at !== s.anchor ? (dir < 0 ? Math.min(s.at,s.anchor) : Math.max(s.at,s.anchor)) : next;
           s.affinity = 'downstream';
         }

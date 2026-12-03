@@ -1,14 +1,8 @@
 // node next/app/scripts/test-itemstore.cjs
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
-const ts = require('typescript');
-const source = fs.readFileSync(path.join(__dirname, '../renderer/src/inspect.ts'), 'utf8');
-const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
+const loadRendererTs = require('./load-renderer-ts.cjs');
 const requests = [];
-const m = {};
-vm.runInNewContext(js, { exports: m, console: { error() {} }, window: { folio: {
+const m = loadRendererTs('inspect.ts', { console: { error() {} }, window: { folio: {
   request(q) { return new Promise((resolve, reject) => requests.push({ q, resolve, reject })); },
 } } });
 const snapshot = (id) => ({ page: 0, size: [600, 800], items: [{ id }] });

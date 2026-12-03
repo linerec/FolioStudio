@@ -6,9 +6,9 @@ import { SendStatus, type PrintSend, type Sent } from '../features/printing/send
 import { PdfExportStatus } from '../print';
 import { PackagePlanPanel, PackageStatus } from '../package';
 import type { Swatch } from './swatchedit';
+import type { Choice, Row } from './dialog/schema';
 
-export type Row = Record<string, number | boolean | string>;
-export type Choice = { value: string; label: string; [more: string]: unknown };
+export type { Choice, Row } from './dialog/schema';
 export type RowEditor = (p: { rows: Row[]; change: (rows: Row[]) => void; choices: Record<string, Choice[]>; disabled: boolean }) => ReactNode;
 
 export const ROW_EDITORS: Record<string, RowEditor> = {

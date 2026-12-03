@@ -109,8 +109,9 @@ def assemble_windows(built):
     app = os.path.join(res, 'app')
     os.makedirs(os.path.join(app, 'electron'))
     pkg = json.load(open(os.path.join(APP, 'package.json'), encoding='utf-8'))
-    # name stays as in development: the same settings folder (recent documents) on this machine
-    json.dump({'name': pkg['name'], 'version': pkg['version'], 'main': pkg['main']},
+    from windows_version import brand_executable
+    brand_executable(os.path.join(out, NAME + '.exe'), pkg['productName'])
+    json.dump({k: pkg[k] for k in ('name', 'productName', 'version', 'main')},
               open(os.path.join(app, 'package.json'), 'w', encoding='utf-8'), indent=1)
     # every main-process module (main.cjs requires its siblings)
     for f in sorted(n for n in os.listdir(os.path.join(APP, 'electron')) if n.endswith('.cjs')):

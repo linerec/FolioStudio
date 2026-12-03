@@ -1,9 +1,12 @@
 //! Whole-package tests on a synthetic document: names, collisions, the atomic folder,
 //! cancel and failure cleanup, protected folders, both copy methods, the PDF slot.
 
+mod report_links;
+
 use super::*;
 use folio_links::{How, LinkEntry, LinkSearch, LinkStatus};
 use folio_model::{LinkInfo, Page, Rect, Spread};
+use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 
 struct Fixture {
@@ -314,6 +317,47 @@ fn unreadable_link_is_listed_not_fatal() {
     assert_eq!(out.report["links"]["summary"]["failed"], 1);
     let text = String::from_utf8_lossy(&std::fs::read(dest.join(INSTRUCTIONS)).unwrap()).to_string();
     assert!(text.contains("복사하지 못한 링크 1개"));
+}
+
+#[test]
+fn failed_links_follow_size_then_plan_order_with_any_worker_count() {
+    let f = fixture("failure-order");
+    let inp = f.inputs();
+    // The last link in the plan is now larger than the two equal-sized photos.
+    std::fs::write(f.links.links[3].path().unwrap(), vec![0; 6000]).unwrap();
+    let plan = plan(&inp, &opts(), true).unwrap();
+    for link in &plan.links {
+        std::fs::remove_file(&link.copy.source).unwrap();
+    }
+    let expected = [&plan.links[2].copy.dest, &plan.links[0].copy.dest, &plan.links[1].copy.dest];
+    for jobs in [1, 4] {
+        let dest = f.out.join(format!("pkg-{jobs}"));
+        let options = Options { jobs, ..opts() };
+        let out = run(&plan, &inp, &options, &dest, None, &quiet, &AtomicBool::new(false)).unwrap();
+        assert_eq!(out.failures.iter().map(|failure| &failure.dest).collect::<Vec<_>>(), expected);
+        assert_eq!(out.report["links"]["summary"]["failed"], 3);
+        assert!(dest.join(&plan.document.dest).is_file());
+    }
+}
+
+#[test]
+fn cancellation_takes_precedence_over_document_copy_failure() {
+    let f = fixture("cancel-failure");
+    let inp = f.inputs();
+    let options = Options { jobs: 1, ..opts() };
+    let plan = plan(&inp, &options, true).unwrap();
+    std::fs::remove_file(&f.source).unwrap();
+    let dest = f.out.join("pkg");
+    let cancel = AtomicBool::new(false);
+    let progress = |p: &Progress| {
+        if p.files > 0 {
+            cancel.store(true, Ordering::Relaxed);
+        }
+    };
+    let err = run(&plan, &inp, &options, &dest, None, &progress, &cancel).unwrap_err();
+    assert_eq!(err.code, "cancelled");
+    assert!(!dest.exists());
+    assert!(f.leftovers().is_empty());
 }
 
 #[test]

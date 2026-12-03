@@ -242,13 +242,56 @@ impl Rgb3 {
 
     #[inline]
     pub fn eval(&self, rgb: [u8; 3]) -> [u8; 3] {
+        self.interpolate(rgb.map(|v| axis((v as u32) << 8, RGB_N)))
+    }
+
+    /// Integer inputs have only six possible fractions on the 52-node axis,
+    /// including the upper endpoint. Reuse their corner offsets and weights.
+    #[inline]
+    pub(super) fn eval_pixel(&self, rgb: [u8; 3]) -> [u8; 3] {
+        const STEP: usize = 255 / (RGB_N - 1);
+        const PHASES: usize = STEP + 1;
+        const _: () = assert!(255 % (RGB_N - 1) == 0);
+        static POSITIONS: [(u8, u8); 256] = {
+            let mut table = [(0, 0); 256];
+            let mut v = 0;
+            while v < table.len() {
+                let (cell, _) = axis((v as u32) << 8, RGB_N);
+                let phase = if v == 255 { STEP } else { v % STEP };
+                table[v] = (cell as u8, phase as u8);
+                v += 1;
+            }
+            table
+        };
+        const fn fraction(phase: usize) -> i32 {
+            let input = if phase == STEP { 255 } else { phase };
+            axis((input as u32) << 8, RGB_N).1
+        }
+        static CELLS: [Tetrahedron; PHASES * PHASES * PHASES] = {
+            let mut table = [tetrahedron([0; 3]); PHASES * PHASES * PHASES];
+            let mut i = 0;
+            while i < table.len() {
+                table[i] = tetrahedron([
+                    fraction(i / PHASES / PHASES),
+                    fraction(i / PHASES % PHASES),
+                    fraction(i % PHASES),
+                ]);
+                i += 1;
+            }
+            table
+        };
+        let [(r, x), (g, y), (b, z)] = rgb.map(|v| POSITIONS[v as usize]);
+        let base = (r as usize * RGB_N + g as usize) * RGB_N + b as usize;
+        let shape = (x as usize * PHASES + y as usize) * PHASES + z as usize;
+        self.blend(base, CELLS[shape])
+    }
+
+    #[inline]
+    fn interpolate(&self, [(ri, rt), (gi, gt), (bi, bt)]: [(usize, i32); 3]) -> [u8; 3] {
         const SB: usize = 3;
         const SG: usize = RGB_N * SB;
         const SR: usize = RGB_N * SG;
         let lut = &self.rgb[..RGB_LEN];
-        let (ri, rt) = axis((rgb[0] as u32) << 8, RGB_N);
-        let (gi, gt) = axis((rgb[1] as u32) << 8, RGB_N);
-        let (bi, bt) = axis((rgb[2] as u32) << 8, RGB_N);
         let base = ri * SR + gi * SG + bi * SB;
         tetra(
             |dr, dg, db| {
@@ -258,6 +301,19 @@ impl Rgb3 {
             [rt, gt, bt],
         )
         .map(|v| to_u8(v, 8))
+    }
+
+    #[inline]
+    fn blend(&self, base: usize, cell: Tetrahedron) -> [u8; 3] {
+        let nodes = self.rgb.as_chunks::<3>().0;
+        let offsets = [0, cell.first as usize, cell.second as usize, RGB_N * RGB_N + RGB_N + 1];
+        let [a, b, c, d] = offsets.map(|o| nodes[base + o]);
+        let [wa, wb, wc, wd] = cell.weights.map(i32::from);
+        std::array::from_fn(|k| {
+            let sum = i32::from(a[k]) * wa + i32::from(b[k]) * wb
+                + i32::from(c[k]) * wc + i32::from(d[k]) * wd;
+            to_u8(sum, 8)
+        })
     }
 }
 
@@ -318,8 +374,8 @@ impl RgbDisplay {
 
 /// Grid cell and weight (0–256) of a channel in 8.8 fixed point on an `n`-point axis.
 #[inline]
-fn axis(x: u32, n: usize) -> (usize, i32) {
-    let x = x.min(FULL);
+const fn axis(x: u32, n: usize) -> (usize, i32) {
+    let x = if x > FULL { FULL } else { x };
     let num = x * (n as u32 - 1);
     let (mut i, mut rem) = ((num / FULL) as usize, num % FULL);
     if i >= n - 1 {
@@ -327,6 +383,34 @@ fn axis(x: u32, n: usize) -> (usize, i32) {
         rem = FULL;
     }
     (i, (rem * 256 / FULL) as i32)
+}
+
+#[derive(Clone, Copy)]
+struct Tetrahedron {
+    first: u16,
+    second: u16,
+    weights: [u16; 4],
+}
+
+/// Compute the corner walk once per combination of input fractions.
+const fn tetrahedron(fractions: [i32; 3]) -> Tetrahedron {
+    let [r, g, b] = fractions;
+    let mut axes = [(r, (RGB_N * RGB_N) as u16), (g, RGB_N as u16), (b, 1)];
+    let mut i = 1;
+    while i < axes.len() {
+        let mut j = i;
+        while j > 0 && axes[j].0 > axes[j - 1].0 {
+            axes.swap(j, j - 1);
+            j -= 1;
+        }
+        i += 1;
+    }
+    let [(a, first), (b, second), (c, _)] = axes;
+    Tetrahedron {
+        first,
+        second: first + second,
+        weights: [(256 - a) as u16, (a - b) as u16, (b - c) as u16, c as u16],
+    }
 }
 
 /// Tetrahedral interpolation in a 3-D cell. `at(dx, dy, dz)` reads a corner; weights are
@@ -383,6 +467,54 @@ mod tests {
         let n = RGB_N;
         assert_eq!(&id.rgb[3 * (n * n)..3 * (n * n) + 3], &[5, 0, 0]);
         assert_eq!(id.eval([5, 250, 255]), [5, 250, 255]);
+    }
+
+    #[test]
+    fn preview_pixel_grid_matches_scalar_at_all_axis_values() {
+        let grid = Rgb3::sample(&|[r, g, b]| [r ^ g, g.wrapping_add(b), b.wrapping_mul(r)]);
+        // Visit every value on each axis, the last cell, all six orders and ties.
+        for v in 0..=255u8 {
+            for x in [0, 1, 2, 3, 4, 5, 249, 250, 251, 252, 253, 254, 255] {
+                for y in [0, 1, 2, 3, 4, 255] {
+                    for rgb in [[v, x, y], [x, y, v], [y, v, x]] {
+                        assert_eq!(grid.eval_pixel(rgb), grid.eval(rgb));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn grid_weights_follow_the_sorted_corner_walk() {
+        let grid = Rgb3::sample(&|[r, g, b]| [r ^ g, g.wrapping_add(b), b.wrapping_mul(r)]);
+        let nodes = grid.rgb.as_chunks::<3>().0;
+        for r in [0, 1, 2, 3, 4, 255] {
+            for g in [80, 81, 82, 83, 84, 255] {
+                for b in [250, 251, 252, 253, 254, 255] {
+                    let rgb = [r, g, b];
+                    let mut start = 0;
+                    let mut steps = [(0, 0); 3];
+                    let axes = rgb.into_iter().zip([RGB_N * RGB_N, RGB_N, 1]);
+                    for ((ch, stride), step) in axes.zip(&mut steps) {
+                        let (i, weight) = axis(u32::from(ch) << 8, RGB_N);
+                        start += i * stride;
+                        *step = (weight, stride);
+                    }
+                    steps.sort_by_key(|&(weight, _)| std::cmp::Reverse(weight));
+                    let expected = std::array::from_fn(|ch| {
+                        let mut node = start;
+                        let mut sum = 256 * i32::from(nodes[node][ch]);
+                        for (weight, stride) in steps {
+                            let next = node + stride;
+                            sum += weight * (i32::from(nodes[next][ch]) - i32::from(nodes[node][ch]));
+                            node = next;
+                        }
+                        ((sum + 128) / 256) as u8
+                    });
+                    assert_eq!(grid.eval_pixel(rgb), expected);
+                }
+            }
+        }
     }
 
     #[test]

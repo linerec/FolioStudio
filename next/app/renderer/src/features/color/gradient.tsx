@@ -2,15 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { tr } from '../../i18n';
 import type { Swatch } from '../../ui/swatchedit';
 import type { PanelCtx } from '../../ui/panels';
-import { useSelected } from '../../ui/panels';
+import { useSelected } from '../../ui/useSelected';
 import { PreviewNumberField } from '../../ui/controls/previewnumberfield';
 import { NumberField } from '../../ui/controls/numberfield';
+import { defaultStops, ramp, type Stop } from './gradient-ramp';
 
-export type Stop = {color: string; location: number; midpoint: number};
-export const defaultStops: Stop[] = [{color:'Color/Paper',location:0,midpoint:50},{color:'Color/Black',location:100,midpoint:50}];
-export function ramp(stops: Stop[], swatches: Swatch[]) {
-  return `linear-gradient(90deg, ${stops.map(s => `rgb(${swatches.find(c => c.id === s.color)?.rgb.join(',') ?? '0,0,0'}) ${s.location}%`).join(',')})`;
-}
+export type { Stop };
 
 export function StopEditor({stops, change, swatches, disabled=false, pick, shared=false}: {stops: Stop[]; change: (stops: Stop[]) => void; swatches: Swatch[]; disabled?: boolean; /** The picked stop kept by the caller (a panel that is redrawn between edits). */ pick?: [number, (n: number) => void];
   /** The panel's position and midpoint boxes take Enter themselves; the dialog's (not `shared`) leave Enter to the form's OK (`inDialog`). */ shared?: boolean}) {

@@ -7,6 +7,8 @@
 
 use super::*;
 
+mod columns;
+
 /// A 2D affine transform `[a b c d tx ty]`, as in IDML `ItemTransform`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Matrix(pub [f64; 6]);
@@ -811,7 +813,7 @@ impl<'a> Reader<'a> {
             auto_sizing_reference_point: auto_sizing
                 .then(|| self.enc().u16_at(&just, 24))
                 .flatten(),
-            use_fixed_width: self.text_frame_fixed_width(&cols),
+            use_fixed_width: columns::fixed_width(self.enc(), &cols),
             max_width: if cols.len() >= 40 {
                 self.enc().f64_at(&cols, 32)
             } else {
@@ -823,7 +825,7 @@ impl<'a> Reader<'a> {
                 .and_then(|d| self.enc().u16_at(&d, 0))
                 .map(|v| v != 0),
             column_rule,
-            column_rule_override: self.text_frame_column_rule_override(rule_chunk.as_deref()),
+            column_rule_override: columns::rule_override(self.enc(), rule_chunk.as_deref()),
             footnotes,
             footnote_span: footnote_chunk.and_then(|d| self.enc().u16_at(&d, 2)) == Some(1),
             baseline_grid,
@@ -835,26 +837,6 @@ impl<'a> Reader<'a> {
                 .and_then(|d| self.enc().u16_at(&d, 0))
                 == Some(1),
         }))
-    }
-
-    /// Reads the signed column count and rejects nonpositive values (A10 R10).
-    fn text_frame_column_count(&self, frame: u32, cols: &[u8]) -> Result<Option<u32>, Error> {
-        let column_count = self.cursor(cols).i32()?;
-        if column_count < 1 {
-            self.warn(format!("text frame {frame}: invalid column count {column_count}; column preferences omitted"));
-            return Ok(None);
-        }
-        Ok(Some(column_count as u32))
-    }
-
-    /// Reads the 16-bit fixed-width flag (A10 R11).
-    fn text_frame_fixed_width(&self, cols: &[u8]) -> bool {
-        self.enc().u16_at(cols, 12).is_some_and(|v| v != 0)
-    }
-
-    /// Reads the override flag independently of the following numeric field (A10 R12).
-    fn text_frame_column_rule_override(&self, rule: Option<&[u8]>) -> Option<bool> {
-        rule.and_then(|d| self.enc().u16_at(d, 0)).map(|v| v != 0)
     }
 
     /// The settings every page item has (`ItemProps`).
@@ -2262,48 +2244,30 @@ mod tests {
     use crate::object::Encoding;
 
     #[test]
-    fn text_frame_boolean_transfers_are_independent_sixteen_bit_values() {
+    fn nonpositive_column_count_omits_preferences_and_reports_signed_value() {
         use crate::database::synthetic;
-        let mut cols = vec![0; 40];
-        cols[0..4].copy_from_slice(&2i32.to_le_bytes());
-        cols[4..12].copy_from_slice(&6f64.to_le_bytes());
-        // A nonzero Bool16 whose first byte is zero must still be true.
-        cols[12..14].copy_from_slice(&256u16.to_le_bytes());
-        cols[14..22].copy_from_slice(&80f64.to_le_bytes());
-        let mut rule = vec![0; 60];
-        // The following Real64 must not become the high word of the Bool16.
-        rule[0..2].copy_from_slice(&1u16.to_le_bytes());
-        rule[2..10].copy_from_slice(&f64::from_bits(1.0f64.to_bits() + 1).to_le_bytes());
-        let objects = [
-            (10, class::SPLINE_ITEM, synthetic::chunks(&[])),
-            (11, class::MULTI_COLUMN_FRAME, synthetic::chunks(&[
-                (chunk::FRAME_COLUMNS, cols), (chunk::FRAME_COLUMN_RULE, rule),
-            ])),
-        ];
-        let bytes = synthetic::image(&objects);
-        let db = synthetic::database(&bytes, &objects);
-        let reader = Reader::new(&db);
-        let prefs = reader.text_frame_preferences(10,11).unwrap().unwrap();
-        assert_eq!(prefs.column_count,2);
-        assert_eq!(prefs.column_gutter,6.0);
-        assert!(prefs.use_fixed_width);
-        assert_eq!(prefs.column_rule_override,Some(true));
-    }
-
-    #[test]
-    fn negative_native_column_count_is_reported_without_unsigned_wrapping() {
-        use crate::database::synthetic;
-        let mut cols = vec![0; 40];
-        cols[..4].copy_from_slice(&(-1i32).to_le_bytes());
-        let objects = [
-            (10, class::SPLINE_ITEM, synthetic::chunks(&[])),
-            (11, class::MULTI_COLUMN_FRAME, synthetic::chunks(&[(chunk::FRAME_COLUMNS,cols)])),
-        ];
-        let bytes = synthetic::image(&objects);
-        let db = synthetic::database(&bytes, &objects);
-        let reader = Reader::new(&db);
-        assert!(reader.text_frame_preferences(10,11).unwrap().is_none());
-        assert!(reader.warnings.borrow().iter().any(|w| w.contains("invalid column count -1")));
+        for count in [0i32, -1, i32::MIN] {
+            let mut cols = vec![0; 22];
+            cols[..4].copy_from_slice(&count.to_le_bytes());
+            let objects = [(
+                9,
+                0,
+                synthetic::chunks(&[
+                    (chunk::FRAME_COLUMNS, cols),
+                    (chunk::FRAME_JUSTIFICATION, vec![0; 22]),
+                ]),
+            )];
+            let bytes = synthetic::image(&objects);
+            let db = synthetic::database(&bytes, &objects);
+            let reader = Reader::new(&db);
+            assert!(reader.text_frame_preferences(7, 9).unwrap().is_none());
+            assert_eq!(
+                *reader.warnings.borrow(),
+                [format!(
+                    "text frame 7: invalid column count {count}; column preferences omitted"
+                )]
+            );
+        }
     }
 
     #[test]

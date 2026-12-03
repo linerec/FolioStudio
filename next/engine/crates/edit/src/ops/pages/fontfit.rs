@@ -47,9 +47,9 @@ pub(crate) fn new_size(size: f64, k: f64) -> f64 {
 /// What the host measured of one text frame (`folio_text::fontfit::FrameFit`).
 #[derive(Deserialize)]
 struct FrameFit {
-    // Keep deserialization of this required string: removing it would accept malformed metrics.
-    #[allow(dead_code)]
-    story: String,
+    // The host sends a required story ID. The frame determines which text is edited.
+    #[serde(rename = "story")]
+    _story: String,
     width: f64,
     size: f64,
     leading: Option<f64>,

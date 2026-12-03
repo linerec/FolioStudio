@@ -1,7 +1,10 @@
 //! The bracket handles of a selected text path: where InDesign 2025 draws them (artifacts/typepath-c14-20261023 screenshots of the document view,
 //! rules next/oracle/rules/typepath-c14.ko.md). Measured with a 360 pt line (100,400)-(460,400), StartBracket 60, EndBracket 300, point size 24.
 use folio_model::{PageItem, PathPoint, Point, SubPath, TextFrame, textpath::{HorizontalTextPath, PathAlignment, PathEffect, PathTextAlignment}};
-use folio_text::{FontStore, textpath_handles::bracket_handles};
+use folio_text::textpath_handles::bracket_handles;
+
+#[path = "support/measured_font.rs"]
+mod measured_font;
 
 fn line_item(a: (f64, f64), b: (f64, f64), start: f64, end: f64, flipped: bool, alignment: PathAlignment, weight: f64) -> PageItem {
     let point = |p: (f64, f64)| PathPoint { anchor: Point::new(p.0, p.1), left: Point::new(p.0, p.1), right: Point::new(p.0, p.1) };
@@ -50,19 +53,27 @@ fn top_and_bottom_alignment_move_the_handles_by_half_the_stroke_like_the_text() 
 
 #[test]
 fn the_bracket_lines_reach_the_faces_bounding_box_times_the_size_like_indesign() {
+    // These screen measurements require the original font boxes. The curve alignment test also checks the installed face.
     // measured at 300 % (6.25 px/pt), 24 pt, "Hello world": rows above / below the path row of the line, in points (+-1 px = 0.16)
-    let fonts = FontStore::from_dirs(&FontStore::system_dirs());
-    let faces: [(&str, &str, f64, f64); 5] = [
-        ("Arial", "Regular", 24.80, 7.68), ("Times New Roman", "Regular", 24.80, 7.36), ("Georgia", "Regular", 22.72, 7.20),
-        ("Verdana", "Regular", 25.12, 7.20), ("Malgun Gothic", "Regular", 22.24, 5.92),
+    let fonts = measured_font::system_fonts();
+    let faces = [
+        ("Arial", "Version 7.07", 24.80, 7.68), ("Times New Roman", "Version 7.13", 24.80, 7.36),
+        ("Georgia", "Version 5.59", 22.72, 7.20), ("Verdana", "Version 5.33", 25.12, 7.20),
+        ("Malgun Gothic", "Version 6.69", 22.24, 5.92),
     ];
-    let table = Vec::new();
-    for (family, style, above, below) in faces {
-        let resolved = fonts.resolve(family, style, &table);
-        if !resolved.exact { continue; }
-        let m = fonts.metrics(resolved.font);
-        assert!((m.bbox_top * 24.0 - above).abs() < 0.3, "{family} above {} != {above}", m.bbox_top * 24.0);
-        assert!((m.bbox_bottom * 24.0 - below).abs() < 0.3, "{family} below {} != {below}", m.bbox_bottom * 24.0);
+    for (family, version, above, below) in faces {
+        let Some((font, same)) = measured_font::regular(&fonts, &[], family, version) else { continue };
+        let m = fonts.metrics(font);
+        let (top, bottom) = fonts.with_face(font, |face| {
+            let bounds = face.global_bounding_box();
+            let em = f64::from(face.units_per_em());
+            (f64::from(bounds.y_max) / em, -f64::from(bounds.y_min) / em)
+        }).unwrap();
+        assert_eq!((m.bbox_top, m.bbox_bottom), (top, bottom), "{family}: installed head box");
+        if same {
+            assert!((m.bbox_top * 24.0 - above).abs() < 0.3, "{family} above {} != {above}", m.bbox_top * 24.0);
+            assert!((m.bbox_bottom * 24.0 - below).abs() < 0.3, "{family} below {} != {below}", m.bbox_bottom * 24.0);
+        }
     }
 }
 

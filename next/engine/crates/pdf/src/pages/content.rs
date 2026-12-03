@@ -2,7 +2,7 @@
 
 use super::{OutPage, PageOut, draw_marks, master_sources};
 use crate::content::{ResUse, Stream};
-use crate::draw::{Drawer, Source};
+use crate::draw::{Drawer, InlineItems, Source};
 use crate::registry::{FormDef, GsDef, Registry};
 use crate::{ExportOptions, FlattenReport, flatten};
 use folio_model::layout::DocumentLayout;
@@ -41,6 +41,7 @@ pub(crate) fn draw_pages<'d>(reg: &mut Registry<'d>, input: PageDrawInput<'_, 'd
     let mut flat_page_slot: HashMap<usize, usize> = HashMap::new();
 
     let mut outs: Vec<PageOut> = Vec::with_capacity(pages.len());
+    let mut inline = InlineItems::new(doc, opts.reuse_inline_items);
     for (pi, op) in pages.iter().enumerate() {
         let [ml, mt, mr, mb] = op.margin;
         let (w, h) = (op.trim.width() + ml + mr, op.trim.height() + mt + mb);
@@ -76,7 +77,7 @@ pub(crate) fn draw_pages<'d>(reg: &mut Registry<'d>, input: PageDrawInput<'_, 'd
                     sources.extend(master_sources(doc, cell.spread, pg));
                 }
                 sources.push(Source { items: &cell.spread.items, transform: Affine::IDENTITY, master_page: None, hidden: Vec::new() });
-                let mut d = Drawer::new(doc, layout, fonts, reg);
+                let mut d = Drawer::new(doc, layout, fonts, reg, inline.for_page());
                 d.page = cell.page.index;
                 d.draw_sources(&mut s, &sources);
                 s.set_cull(outer);
@@ -99,7 +100,7 @@ pub(crate) fn draw_pages<'d>(reg: &mut Registry<'d>, input: PageDrawInput<'_, 'd
             }
             sources.push(Source { items: &op.spread.items, transform: Affine::IDENTITY, master_page: None, hidden: Vec::new() });
             let flat = {
-                let mut d = Drawer::new(doc, layout, fonts, reg);
+                let mut d = Drawer::new(doc, layout, fonts, reg, inline.for_page());
                 d.page = op.pages[0].index;
                 if flattening && d.may_have_transparency(&sources) {
                     d.flat = Some(flatten::PageFlat::default());

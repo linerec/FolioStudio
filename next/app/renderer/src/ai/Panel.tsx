@@ -10,8 +10,8 @@ import './panel.css';
 type Session={sessionId:string;name:string};
 export type Connection={id:string;name:string;model:string;kind:string};
 
-type Props={revision:Map<number,number>;pages:number;ask?:Ask;consumed:(a:Ask)=>void;path?:string;documentId?:string;label:(id:string)=>string;reveal:(doc:string,id:string)=>Promise<void>;references:()=>Promise<Reference[]>;settings:()=>void};
-export function AiPanel({ask,consumed,revision,pages,documentId,path,reveal,references,settings,label}:Props) {
+type Props={pickRegion:()=>void;revision:Map<number,number>;pages:number;ask?:Ask;consumed:(a:Ask)=>void;path?:string;documentId?:string;label:(id:string)=>string|undefined;reveal:(doc:string,id:string)=>Promise<void>;references:()=>Promise<Reference[]>;settings:()=>void};
+export function AiPanel({ask,consumed,revision,pages,documentId,path,reveal,references,settings,label,pickRegion}:Props) {
   const [list,setList]=useState<Session[]>([]),[sid,setSid]=useState(''),[records,setRecords]=useState<Entry[]>([]);
   const [connections,setConnections]=useState<Connection[]>([]),[defaultId,setDefault]=useState('');
   const [library,setLibrary]=useState(false),[query,setQuery]=useState(''),[name,setName]=useState('');
@@ -118,6 +118,6 @@ export function AiPanel({ask,consumed,revision,pages,documentId,path,reveal,refe
       {lastCost?.budgetWarning && <div role="status">{tr('예산 경고')}</div>}
       {records.some(r=>r.kind==='assistant' && r.questionsOnly) && <div>{tr('질문 전용 연결')}</div>}
     </footer>
-    <Composer ask={ask} consumed={consumed} path={path} draft={retryDraft} sessionId={sid} disabled={!sid||config} references={references} command={command} send={send} error={fail}/>
+    <Composer pickRegion={pickRegion} ask={ask} consumed={consumed} path={path} draft={retryDraft} sessionId={sid} disabled={!sid||config} references={references} command={command} send={send} error={fail}/>
   </section>;
 }

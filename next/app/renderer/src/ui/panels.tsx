@@ -1,4 +1,5 @@
-import { ramp } from '../features/color/gradient';
+import {itemKindLabel} from './itemKind';
+import { ramp } from '../features/color/gradient-ramp';
 import { TintFields } from '../features/color/tint';
 import { mixedGroupName } from '../features/color/mixedinkgroup';
 import { t as tr } from '../i18n';
@@ -23,7 +24,8 @@ import type { Target } from '../print';
 import { Icon } from './icons';
 import { linkXmpRows, useFileMetadata } from './linkxmp';
 import { queue } from './docview';
-import { type SelEntry, findItem } from './overlay';
+import type { SelEntry } from './overlay';
+import { useSelected } from './useSelected';
 import { cursor, measure, useLive } from './store';
 import { AlignButtons, AlignReference, type AlignmentControls } from './alignment';
 import { CharacterFields, ParagraphFields, StyleSelect, type TextFormatting } from './textformat';
@@ -138,15 +140,7 @@ function Foot({ children, buttons }: { children?: React.ReactNode; buttons?: { i
   );
 }
 
-/** The selected item (first of the selection), resolved. */
-export function useSelected(ctx: PanelCtx): { item: ItemInfo; entry: SelEntry } | null {
-  const [, tick] = useState(0);
-  useEffect(() => ctx.store.subscribe(() => tick((n) => n + 1)), [ctx.store]);
-  const e = ctx.selection[0];
-  if (!e) return null;
-  const f = findItem(ctx.store.peek(e.page), e.id);
-  return f ? { item: f.item, entry: e } : null;
-}
+export { useSelected };
 
 // ---------------------------------------------------------------------------------------
 // Pages
@@ -280,13 +274,13 @@ export function LayersPanel({ ctx }: { ctx: PanelCtx }) {
   );
 }
 
-const KIND_LABEL: Record<string, string> = { get textFrame() { return tr("텍스트 프레임"); }, get rectangle() { return tr("사각형"); }, get oval() { return tr("타원"); }, get polygon() { return tr("다각형"); }, get line() { return tr("선"); }, get group() { return tr("그룹"); }, get other() { return tr("개체"); } };
+
 
 /** How InDesign names an object in the Layers panel: its name, a placed file, or its kind. */
 export function itemLabel(it: ItemInfo) {
   if (it.name) return it.name;
   if (it.content?.link) return `<${it.content.link}>`;
-  return `<${KIND_LABEL[it.kind] ?? it.kind}>`;
+  return `<${itemKindLabel(it.kind) ?? it.kind}>`;
 }
 
 // ---------------------------------------------------------------------------------------
@@ -301,7 +295,7 @@ const STATUS: Record<LinkStatus, { icon: string | null; label: string }> = {
 };
 /** The name a row shows: a content link has the source's name, `<rectangle>`-like when it has none (said in the screen's language). */
 function linkName(l: LinkRow): string {
-  return l.content?.generic ? `<${tr(KIND_LABEL[l.content.generic] ?? l.content.generic)}>` : l.name;
+  return l.content?.generic ? `<${tr(itemKindLabel(l.content.generic) ?? l.content.generic)}>` : l.name;
 }
 const HOW: Record<string, string> = { get recorded() { return tr("기록된 위치"); }, get document() { return tr("문서 폴더"); }, get links() { return tr("Links 폴더"); }, get folder() { return tr("검색 폴더(경로 일치)"); }, get name() { return tr("검색 폴더(이름만)"); } };
 

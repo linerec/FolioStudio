@@ -13,6 +13,8 @@ use crate::container::PAGE_SIZE;
 use crate::object::Encoding;
 use crate::{Container, Error};
 
+mod segments;
+
 /// Page types, from the u32 at 0xFF4 of every database page.
 pub mod page_type {
     pub const ALLOC_DIR: u32 = 2;
@@ -61,16 +63,20 @@ impl Entry {
     }
 
     fn slot(&self) -> u16 {
-        ((self.length >> 16) as u16) & SLOT_MASK
+        descriptor_slot(self.length)
     }
 
     pub fn len(&self) -> usize {
-        (self.length & 0xFFFF) as usize
+        usize::from(self.length as u16)
     }
 
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
+}
+
+fn descriptor_slot(descriptor: u32) -> u16 {
+    (descriptor >> 16) as u16 & SLOT_MASK
 }
 
 pub struct Database<'a> {
@@ -117,8 +123,8 @@ impl<'a> Database<'a> {
         let master = active * PAGE_SIZE;
         let db_pages = masters[active].db_pages;
         drop(head);
-        let contig = db_pages as usize * PAGE_SIZE;
-        if contig > bytes.len() || db_pages < 2 {
+        let contig = masters[active].database_len();
+        if contig > bytes.len() as u64 || db_pages < 2 {
             return Err(corrupt("database extends outside file"));
         }
         let mut db = Database {
@@ -131,7 +137,7 @@ impl<'a> Database<'a> {
             recorder: None,
         };
         db.initialize(master, db_pages)?;
-        Ok((db, header, contig))
+        Ok((db, header, contig as usize))
     }
 
     fn initialize(&mut self, master: usize, db_pages: u32) -> Result<(), Error> {
@@ -186,7 +192,10 @@ impl<'a> Database<'a> {
     }
 
     pub fn page_type(&self, page: u32) -> Result<u32, Error> {
-        self.u32(page as usize * PAGE_SIZE + TRAILER_TYPE)
+        let base = (page as usize)
+            .checked_mul(PAGE_SIZE)
+            .ok_or_else(|| corrupt("page offset outside address range"))?;
+        self.u32(base + TRAILER_TYPE)
     }
 
     fn expect_type(&self, page: u32, expected: u32) -> Result<usize, Error> {
@@ -296,86 +305,6 @@ impl<'a> Database<'a> {
     /// UIDs that have no class (listed in the third tree).
     pub fn unclassed(&self) -> &[u32] {
         &self.unclassed
-    }
-
-    fn read_slotted(
-        &self,
-        mut logical: u32,
-        mut slot: u16,
-        mut len: usize,
-        out: &mut Vec<u8>,
-    ) -> Result<(), Error> {
-        // Each continuation holds at least one byte and fewer than `len`,
-        // so `len` falls with every record and a cycle of pointers ends.
-        loop {
-            let base = self.expect_type(self.physical(logical)?, page_type::SLOTTED)?;
-            if slot == 0
-                || u32::from(slot) > self.u32(base + SLOT_FOOTER)?
-                || usize::from(slot) > SLOT_FOOTER / 4
-            {
-                return Err(corrupt(format!("slot {slot} is outside its page")));
-            }
-            let pointer = (base + SLOT_FOOTER)
-                .checked_sub(4 * slot as usize)
-                .ok_or_else(|| corrupt(format!("slot {slot} is outside its page")))?;
-            let record_offset = (self.u32(pointer)? & !3) as usize;
-            if record_offset > SLOT_FOOTER - 4 {
-                return Err(corrupt("slot record outside page"));
-            }
-            let offset = base + record_offset;
-            let record_len = self.u16(offset)? as usize;
-            let id = self.u16(offset + 2)?;
-            if id & SLOT_MASK != slot {
-                return Err(corrupt(format!(
-                    "slot {slot} of logical page {logical} holds record {id:#x}"
-                )));
-            }
-            if record_len < 4 || offset + record_len > base + SLOT_FOOTER {
-                return Err(corrupt("slot record outside page"));
-            }
-            let record = self.bytes.read(offset + 4..offset + record_len)?;
-            if id & SLOT_CONTINUES == 0 {
-                let data = record.get(..len).ok_or_else(|| {
-                    corrupt(format!("record at {offset:#x} is shorter than {len}"))
-                })?;
-                out.extend_from_slice(data);
-                return Ok(());
-            }
-            // The next descriptor uses only bits 16..27 for its slot;
-            // DataManager ignores the other descriptor bits on this path.
-            if record.len() < 8 {
-                return Err(corrupt(format!(
-                    "continued record at {offset:#x} is too short"
-                )));
-            }
-            // `record` starts at `offset + 4` and is at least 8 bytes long.
-            let next = self.u32(offset + 4)?;
-            let next_page = self.u32(offset + 8)?;
-
-            let here = &record[8..];
-            if here.is_empty() || here.len() >= len {
-                return Err(corrupt(format!("bad continuation at {offset:#x}")));
-            }
-            out.extend_from_slice(here);
-            len -= here.len();
-            logical = next_page;
-            slot = ((next >> 16) as u16) & SLOT_MASK;
-        }
-    }
-
-    fn read_entry(&self, e: &Entry, out: &mut Vec<u8>) -> Result<(), Error> {
-        if e.is_slotted() {
-            return self.read_slotted(e.page, e.slot(), e.len(), out);
-        }
-        if e.len() > SEGMENT_MAX as usize {
-            return Err(corrupt(format!(
-                "segment of {} bytes on a data page",
-                e.len()
-            )));
-        }
-        let base = self.expect_type(e.page, page_type::DATA)?;
-        out.extend_from_slice(&self.bytes.read(base..base + e.len())?);
-        Ok(())
     }
 
     /// The UIDs of all objects, in ascending order.
@@ -675,62 +604,56 @@ mod tests {
 
     #[test]
     fn direct_descriptor_ignores_high_bits_without_becoming_a_slot() {
-        let objects = [(5, 9, vec![1, 2, 3])];
+        let objects = [(7, 5, b"direct".to_vec())];
         let bytes = synthetic::image(&objects);
         let mut db = synthetic::database(&bytes, &objects);
         db.entries[0].length |= 0xf000_0000;
         assert!(!db.entries[0].is_slotted());
-        assert_eq!(db.object(5).unwrap(), Some(vec![1, 2, 3]));
+        assert_eq!(db.object_len(7), Some(6));
+        assert_eq!(db.object(7).unwrap().unwrap(), b"direct");
+        db.entries[0].page += 1 << 20;
+        assert!(matches!(db.object(7), Err(Error::Corrupt(_))));
     }
 
     #[test]
     fn slotted_read_uses_twelve_bit_identity_and_aligned_pointer() {
-        // Three ignored header bits are distinct from the continuation bit.
-        let mut bytes = slotted(&[7, 0, 1, 0x70, b'a', b'b', b'c']);
-        let pointer = PAGE_SIZE + SLOT_FOOTER - 4;
-        bytes[pointer..pointer + 4].copy_from_slice(&0x13u32.to_le_bytes());
-        let mut db = slotted_db(&bytes);
-        db.entries.push(Entry {
-            segment: 1,
-            uid: 5,
-            length: 0xf001_0003,
-            page: 7,
-        });
-        assert_eq!(db.object(5).unwrap(), Some(b"abc".to_vec()));
+        let mut bytes = slotted(&[8, 0, 1, 0x70, b'a', b'b', 0xff, 0xff]);
+        bytes[PAGE_SIZE + SLOT_FOOTER - 4] |= 3;
+        let mut out = vec![b':'];
+        slotted_db(&bytes).read_slotted(7, 1, 2, &mut out).unwrap();
+        assert_eq!(out, b":ab");
     }
 
     #[test]
     fn continuation_uses_only_twelve_slot_bits_from_next_descriptor() {
-        let mut record = 0xf001_000eu32.to_le_bytes().to_vec();
-        record.extend_from_slice(&0xa002_00ffu32.to_le_bytes());
-        record.extend_from_slice(&7u32.to_le_bytes());
-        record.extend_from_slice(b"ab");
-        let mut bytes = slotted(&record);
-        let base = PAGE_SIZE;
-        bytes[base + 0x40..base + 0x47].copy_from_slice(&[7, 0, 2, 0x40, b'c', b'd', b'e']);
-        bytes[base + SLOT_FOOTER - 8..base + SLOT_FOOTER - 4]
-            .copy_from_slice(&0x42u32.to_le_bytes());
-        bytes[base + SLOT_FOOTER..base + SLOT_FOOTER + 4].copy_from_slice(&2u32.to_le_bytes());
+        let mut first = cyclic_record(b"one");
+        first[4..8].copy_from_slice(&0xf001_ffffu32.to_le_bytes());
+        first[8..12].copy_from_slice(&8u32.to_le_bytes());
+        let mut bytes = slotted(&first);
+        bytes.extend_from_slice(&slotted(&[8, 0, 1, 0, b't', b'w', b'o', 0])[PAGE_SIZE..]);
         let mut db = slotted_db(&bytes);
-        db.entries.push(Entry {
-            segment: 1,
-            uid: 5,
-            length: 0xb001_0005,
-            page: 7,
-        });
-        assert_eq!(db.object(5).unwrap(), Some(b"abcde".to_vec()));
+        db.logical.insert(8, 2);
+        let mut out = Vec::new();
+        db.read_slotted(7, 1, 6, &mut out).unwrap();
+        assert_eq!(out, b"onetwo");
     }
 
     #[test]
     fn slotted_read_checks_declared_slot_count_and_aligned_record_bounds() {
-        let mut bytes = slotted(&[7, 0, 1, 0, b'a', b'b', b'c']);
-        let db = slotted_db(&bytes);
-        assert!(db.read_slotted(7, 2, 3, &mut Vec::new()).is_err());
-        assert!(db.read_slotted(7, 0, 3, &mut Vec::new()).is_err());
-        let pointer = PAGE_SIZE + SLOT_FOOTER - 4;
-        bytes[pointer..pointer + 4].copy_from_slice(&0xffff_fffdu32.to_le_bytes());
-        let db = slotted_db(&bytes);
-        assert!(db.read_slotted(7, 1, 3, &mut Vec::new()).is_err());
+        for (count, pointer, length) in [
+            (0, 0x10u32, 4u16),
+            (1, 0xfdc, 4),
+            (1, 0x13, 3),
+            (1, 0x10, 0xfcd),
+        ] {
+            let mut bytes = slotted(&[4, 0, 1, 0]);
+            bytes[PAGE_SIZE + SLOT_FOOTER] = count;
+            bytes[PAGE_SIZE + SLOT_FOOTER - 4..PAGE_SIZE + SLOT_FOOTER]
+                .copy_from_slice(&pointer.to_le_bytes());
+            bytes[PAGE_SIZE + 0x10..PAGE_SIZE + 0x12].copy_from_slice(&length.to_le_bytes());
+            let result = slotted_db(&bytes).read_slotted(7, 1, 0, &mut Vec::new());
+            assert!(matches!(result, Err(Error::Corrupt(_))));
+        }
     }
 
     #[test]

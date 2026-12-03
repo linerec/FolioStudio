@@ -193,6 +193,29 @@ fn table_rows_move_to_the_next_frame_with_header_and_footer() {
 }
 
 #[test]
+fn table_grid_keeps_body_rows_together_between_skipped_headers_and_footers() {
+    let mut t = table(6, 1);
+    t.header_rows = 1;
+    t.footer_rows = 1;
+    t.skip_first_header = true;
+    t.skip_last_footer = true;
+    t.rows[2].keep_with_next = true;
+    let frames = vec![
+        text_frame("first", "s", 100.0, 51.0, |f| f.next = Some("second".into())),
+        text_frame("second", "s", 100.0, 100.0, |f| f.previous = Some("first".into())),
+    ];
+    let doc = document(frames, vec![story("s", vec![table_para(t)])]);
+    let layout = layout_document(&doc, &FontStore::empty());
+    let first = lines(&layout, "first")[0].table.as_ref().unwrap();
+    let second = lines(&layout, "second")[0].table.as_ref().unwrap();
+    assert_eq!(first.rows, [(1, 0.5, 16.5), (5, 16.5, 32.5)]);
+    assert_eq!(second.rows, [(0, 0.5, 16.5), (2, 16.5, 32.5), (3, 32.5, 48.5), (4, 48.5, 64.5)]);
+    assert_eq!(first.content_min, [16.0; 2]);
+    assert_eq!(second.content_min, [16.0; 4]);
+    assert!(layout.overset.is_empty());
+}
+
+#[test]
 fn table_alignment_spans_and_vertical_justification() {
     let mut t = table(2, 2);
     // Cell (0,0) spans two rows with three lines: depth 8 + 2 × 12 = 32, needs 40; the last

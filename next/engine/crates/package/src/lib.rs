@@ -19,6 +19,7 @@
 
 #![cfg_attr(not(test), warn(clippy::unwrap_used))]
 
+mod copy_jobs;
 pub mod fonts;
 pub mod fsops;
 pub mod names;
@@ -29,6 +30,7 @@ pub mod time;
 
 pub use planning::{FileCopy, FontFile, FontRow, LinkFile, LinkRow, PlacedFont, Plan, plan};
 
+use copy_jobs::{CopyJobs, CopyResults};
 use folio_links::LinkReport;
 use folio_model::Document;
 use folio_model::layout::DocumentLayout;
@@ -37,8 +39,7 @@ use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 pub const LINKS_DIR: &str = "Links";
@@ -359,24 +360,6 @@ pub fn destination_cautions(dest: &Path, inp: &Inputs, opts: &Options) -> Vec<St
         .collect()
 }
 
-enum Kind {
-    Document,
-    Link(usize),
-    Font(usize),
-}
-
-struct Job<'p> {
-    kind: Kind,
-    copy: &'p FileCopy,
-}
-
-#[derive(Default)]
-struct Copied {
-    bytes: u64,
-    sha256: Option<String>,
-    failure: Option<String>,
-}
-
 /// Removes the temporary folder if the run panics or returns early.
 struct StagingGuard(Option<PathBuf>);
 
@@ -386,68 +369,6 @@ impl Drop for StagingGuard {
             let _ = std::fs::remove_dir_all(p);
         }
     }
-}
-
-fn source_stamp(p: &Path) -> Option<(u64, Option<std::time::SystemTime>)> {
-    std::fs::metadata(p).ok().map(|m| (m.len(), m.modified().ok()))
-}
-
-/// Copies one file and checks it: the destination has the source's size, and the source did
-/// not change while it was copied (else one retry). `Err` = stop the package (destination
-/// trouble or cancel); `Ok` with `failure` = the source could not be read.
-fn copy_one(job: &Job, dst: &Path, method: CopyMethod, hash: bool, buf: &mut Vec<u8>, done: &AtomicU64, stop: &AtomicBool) -> Result<Copied, std::io::Error> {
-    let src = &job.copy.source;
-    for attempt in 0..2 {
-        let before = source_stamp(src);
-        if let Err(e) = std::fs::File::open(src) {
-            return Ok(Copied { failure: Some(format!("원본을 열 수 없음: {e}")), ..Default::default() });
-        }
-        let r = match method {
-            CopyMethod::Os => fsops::copy_os(src, dst, done, stop).map(|n| (n, None)),
-            CopyMethod::Stream => {
-                if buf.is_empty() {
-                    buf.resize(fsops::STREAM_BUFFER, 0);
-                }
-                fsops::copy_stream(src, dst, buf, done, stop).map(|(n, h)| (n, Some(h)))
-            }
-        };
-        let (n, mut sha) = match r {
-            Ok(v) => v,
-            Err(e) if fsops::is_cancelled(&e) => return Err(e),
-            Err(e) => {
-                // the source went away or became unreadable: list it; anything else is ours
-                if std::fs::File::open(src).is_err() {
-                    let _ = std::fs::remove_file(dst);
-                    return Ok(Copied { failure: Some(format!("원본을 읽는 중 오류: {e}")), ..Default::default() });
-                }
-                return Err(std::io::Error::new(e.kind(), format!("{} 복사 실패: {e}", job.copy.dest)));
-            }
-        };
-        let after = source_stamp(src);
-        let written = std::fs::metadata(dst)?.len();
-        if before == after && after.is_some_and(|a| a.0 == n) && written == n {
-            fsops::make_writable(dst);
-            if hash && sha.is_none() {
-                sha = Some(fsops::sha256_file(dst, buf_or_alloc(buf), stop)?);
-            }
-            return Ok(Copied { bytes: n, sha256: sha, failure: None });
-        }
-        // changed while copying (or a short copy): drop it and try once more
-        done.fetch_sub(n, Ordering::Relaxed);
-        let _ = std::fs::remove_file(dst);
-        if attempt == 1 {
-            return Ok(Copied { failure: Some("복사하는 동안 원본이 바뀌었거나 크기가 맞지 않음".into()), ..Default::default() });
-        }
-    }
-    // Both attempts return on success, error, or the final source-change check.
-    unreachable!()
-}
-
-fn buf_or_alloc(buf: &mut Vec<u8>) -> &mut [u8] {
-    if buf.is_empty() {
-        buf.resize(fsops::STREAM_BUFFER, 0);
-    }
-    buf
 }
 
 /// Makes the package at `dest` (which must not exist). See the crate documentation.
@@ -529,16 +450,7 @@ fn build(
     if !plan.fonts.is_empty() {
         std::fs::create_dir(staging.join(FONTS_DIR)).map_err(|e| io("Document fonts 폴더를 만들 수 없습니다", e))?;
     }
-    let mut jobs: Vec<Job> = Vec::with_capacity(1 + plan.links.len() + plan.fonts.len());
-    jobs.push(Job { kind: Kind::Document, copy: &plan.document });
-    jobs.extend(plan.links.iter().enumerate().map(|(i, l)| Job { kind: Kind::Link(i), copy: &l.copy }));
-    jobs.extend(plan.fonts.iter().enumerate().map(|(i, f)| Job { kind: Kind::Font(i), copy: &f.copy }));
-    // largest first: the parallel copies finish together
-    jobs.sort_by_key(|j| std::cmp::Reverse(j.copy.bytes));
-    let results: Vec<Mutex<Option<Copied>>> = jobs.iter().map(|_| Mutex::new(None)).collect();
-    let fatal: Mutex<Option<String>> = Mutex::new(None);
-    let (done, next, finished) = (AtomicU64::new(0), AtomicUsize::new(0), AtomicUsize::new(0));
-    let stop = AtomicBool::new(false);
+    let jobs = CopyJobs::new(plan);
     let workers = opts.jobs.clamp(1, 16).min(jobs.len().max(1));
     let total = plan.bytes;
     let files_total = jobs.len();
@@ -559,40 +471,10 @@ fn build(
         let (tx, rx) = std::sync::mpsc::channel::<()>();
         for _ in 0..workers {
             let tx = tx.clone();
-            let (jobs, results, fatal, done, next, finished, stop) = (&jobs, &results, &fatal, &done, &next, &finished, &stop);
+            let jobs = &jobs;
             let copy = opts.copy;
             s.spawn(move || {
-                fsops::lower_thread_priority();
-                let mut buf: Vec<u8> = Vec::new();
-                loop {
-                    if stop.load(Ordering::Relaxed) {
-                        break;
-                    }
-                    let i = next.fetch_add(1, Ordering::Relaxed);
-                    let Some(job) = jobs.get(i) else { break };
-                    let dst = staging.join(&job.copy.dest);
-                    // the document is always hashed; with stream copies every file is
-                    let hash = matches!(job.kind, Kind::Document);
-                    match copy_one(job, &dst, copy, hash, &mut buf, done, stop) {
-                        Ok(c) => {
-                            if c.failure.is_some() && matches!(job.kind, Kind::Document) {
-                                *fatal.lock().expect("the fatal-error slot is only assigned while locked") = Some(format!("원본 문서를 복사할 수 없습니다: {}", c.failure.as_deref().unwrap_or("")));
-                                stop.store(true, Ordering::Relaxed);
-                            }
-                            *results[i].lock().expect("each worker only assigns its own result slot") = Some(c);
-                        }
-                        Err(e) => {
-                            if !fsops::is_cancelled(&e) {
-                                let mut f = fatal.lock().expect("the fatal-error slot is only assigned while locked");
-                                if f.is_none() {
-                                    *f = Some(e.to_string());
-                                }
-                            }
-                            stop.store(true, Ordering::Relaxed);
-                        }
-                    }
-                    finished.fetch_add(1, Ordering::Relaxed);
-                }
+                jobs.work(staging, copy);
                 let _ = tx.send(());
             });
         }
@@ -607,7 +489,7 @@ fn build(
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => running = 0,
             }
             if cancel.load(Ordering::Relaxed) {
-                stop.store(true, Ordering::Relaxed);
+                jobs.stop.store(true, Ordering::Relaxed);
             }
             if running == 0 && copy_ms.is_none() {
                 copy_ms = Some(copy_started.elapsed().as_secs_f64() * 1000.0);
@@ -619,7 +501,7 @@ fn build(
                 pdf_state = Some("done");
             }
             let stage = if running > 0 { "copy" } else { "pdf" };
-            progress(&Progress { stage, done: done.load(Ordering::Relaxed), total, files: finished.load(Ordering::Relaxed), files_total, pdf: pdf_state });
+            progress(&Progress { stage, done: jobs.done.load(Ordering::Relaxed), total, files: jobs.finished.load(Ordering::Relaxed), files_total, pdf: pdf_state });
             if running == 0 && pdf_handle.as_ref().is_none_or(|h| h.is_finished()) {
                 break;
             }
@@ -631,32 +513,7 @@ fn build(
     if cancel.load(Ordering::Relaxed) {
         return Err(Error::new("cancelled", "취소했습니다"));
     }
-    if let Some(msg) = fatal.into_inner().expect("all workers finished without panicking while holding the fatal-error slot") {
-        return Err(Error::new("io", msg));
-    }
-
-    // gather what was written
-    let mut written: Vec<Written> = Vec::new();
-    let mut failures: Vec<Failure> = Vec::new();
-    let mut document_sha256 = None;
-    let mut copied_links = vec![false; plan.links.len()];
-    let mut copied_fonts = vec![false; plan.fonts.len()];
-    for (job, r) in jobs.iter().zip(results) {
-        let Some(c) = r.into_inner().expect("all workers finished without panicking while holding a result slot") else {
-            return Err(Error::new("io", format!("{} 를 복사하지 못했습니다", job.copy.dest)));
-        };
-        if let Some(err) = c.failure {
-            failures.push(Failure { dest: job.copy.dest.clone(), source: job.copy.source.clone(), error: err });
-            continue;
-        }
-        match job.kind {
-            Kind::Document => document_sha256 = c.sha256.clone(),
-            Kind::Link(i) => copied_links[i] = true,
-            Kind::Font(i) => copied_fonts[i] = true,
-        }
-        written.push(Written { path: job.copy.dest.clone(), bytes: c.bytes, sha256: c.sha256 });
-    }
-    written.sort_by(|a, b| a.path.cmp(&b.path));
+    let CopyResults { mut written, failures, document_sha256, copied_links, copied_fonts } = jobs.collect()?;
     let (pdf_outcome, pdf_ms) = match pdf_result {
         Some((r, ms)) => (Some(r), ms),
         None => (None, 0.0),

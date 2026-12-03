@@ -10,7 +10,7 @@ import type { DocumentInfo, StyleGroupInfo, TableStyleInfo } from '../inspect';
 import { MoveDialog, NameDialog, emptyGroup, groupName, styleRows } from './tablestylegroups';
 import { FillPatterns, type PatternTab, type PatternValues, StrokePatterns, patternChanges, patternsValid } from './tablepatterns';
 import type { PanelCtx } from './panels';
-import type { TableSelection } from './textedit';
+import { selectedCells } from './table-selection';
 import { LoadStylesDialog } from './loadstyles';
 import { GroupPickDialog } from './objectstylegroups';
 import { StyleRowMenu, useRowMenu } from './stylecontext';
@@ -32,12 +32,6 @@ const pathName = (s: TableStyleInfo) => [...(s.group ?? []), s.name].join(' / ')
 const byName = (list: TableStyleInfo[]) => [...list].sort((a, b) => Number(b.id.includes('/$ID/')) - Number(a.id.includes('/$ID/')) || a.name.localeCompare(b.name));
 
 const listOf = (info: DocumentInfo | null, kind: Kind) => (kind === 'cell' ? info?.cellStyles : info?.tableStyles) ?? [];
-
-/** The cells ([column, row]) the selection covers. */
-function selectedCells(sel: TableSelection): [number, number][] {
-  const [c0, r0] = sel.from, [c1, r1] = sel.to;
-  return sel.info.cells.filter((c) => c.cell[0] >= c0 && c.cell[0] <= c1 && c.cell[1] >= r0 && c.cell[1] <= r1).map((c) => c.cell);
-}
 
 /** What a style gives: its own settings over those of the styles it is based on (nearest wins); the defaults under them. */
 function effective(list: TableStyleInfo[], id: string, defaults: Record<string, string> = {}): Record<string, string> {

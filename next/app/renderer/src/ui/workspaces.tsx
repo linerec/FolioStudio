@@ -9,12 +9,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Command } from './commands';
 import { type Dock, type DockState } from './dock';
+import { readLegacyLayout, removeLegacyLayout } from './legacy-layout-storage';
 import type { MenuEntry } from './menudef';
 import { NameDialog } from './tablestylegroups';
 import type { LayoutKind, Workbench } from './workbench';
-
-/** The window's own storage of older versions: read once, moved into the user settings, then removed. */
-const LEGACY_KEY = 'folio.workspaces.v1';
 
 /** `layout`: where the explorer and the tools go (ui/workbench.ts); a workspace saved before there was a choice has none and keeps the one in use. */
 export type Workspace = { name: string; dock: DockState; tools: boolean; control: boolean; layout?: LayoutKind };
@@ -31,10 +29,6 @@ function clean(s: unknown): Stored | null {
   const list = raw.list.filter((w): w is Workspace => !!w && typeof w === 'object' && typeof (w as Workspace).name === 'string' && !!(w as Workspace).dock
     && Array.isArray((w as Workspace).dock.strip) && Array.isArray((w as Workspace).dock.column));
   return { list, current: typeof raw.current === 'string' && list.some((w) => w.name === raw.current) ? raw.current : null };
-}
-
-function legacy(): Stored | null {
-  try { return clean(JSON.parse(localStorage.getItem(LEGACY_KEY) ?? 'null')); } catch { return null; }
 }
 
 const copy = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
@@ -66,8 +60,13 @@ export function useWorkspaces({ dock, tools, setTools, control, setControl, flas
     void window.folio.settings().then((s) => {
       const saved = (s as { workspaces?: unknown }).workspaces;
       if (saved !== undefined && saved !== null) { take(saved); return; }
-      const old = legacy();
-      if (old) { take(old); void window.folio.saveSettings({ workspaces: old }).then(() => { try { localStorage.removeItem(LEGACY_KEY); } catch { /* kept */ } }, () => {}); }
+      const old = clean(readLegacyLayout('workspaces'));
+      if (old) {
+        take(old);
+        void window.folio.saveSettings({ workspaces: old }).then(() => {
+          try { removeLegacyLayout('workspaces'); } catch { /* kept */ }
+        }, () => {});
+      }
     }, () => {});
     return () => { gone = true; off(); };
   }, []);

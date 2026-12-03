@@ -1,7 +1,6 @@
 //! Draws placed graphics and equations, with the frame and image clipping paths.
 
 use super::{Ctx, with_clip_layer};
-use crate::sampling::resample_box;
 use crate::{ImageMode, build_path, graphic_is_proxy, mathsvg, solid, to_skia};
 use folio_model::{Affine, Graphic, PageItem, Rect, SubPath};
 use tiny_skia::{FillRule, Mask, PathBuilder, Pixmap, PixmapPaint, Transform};
@@ -88,14 +87,19 @@ pub(super) fn draw_graphic(
     let img_to_frame = g.transform.then_inner(&to_graphic);
     let to_device = frame_t.then_inner(&img_to_frame);
     let device_scale = (to_device.a * to_device.d - to_device.b * to_device.c).abs().sqrt();
-    let (level, factor) = image.level_for(device_scale);
+    // The destination bounds the number of visible source pixels. Keep a compact original
+    // when the viewport covers at most a quarter of the projected image.
+    let projected_area = iw * ih * device_scale * device_scale;
+    let cropped = f64::from(pixmap.width()) * f64::from(pixmap.height()) <= projected_area * 0.25;
+    let axis_aligned = |t: &Affine| t.b.abs() < 1e-9 && t.c.abs() < 1e-9;
+    let (level, factor) = image.drawing_level(device_scale, cropped && axis_aligned(&to_device));
     let level_to_frame = img_to_frame.then_inner(&Affine::scale(factor, factor));
 
     // Axis-aligned (the usual case): resample exactly, image pixels as squares averaged over
     // each device pixel (a PDF image without interpolation), then fill the frame with the
     // result 1:1. Rotated or skewed images use the filtered drawing below.
     let level_to_device = frame_t.then_inner(&level_to_frame);
-    if level_to_device.b.abs() < 1e-9 && level_to_device.c.abs() < 1e-9 {
+    if axis_aligned(&level_to_device) {
         let visible = match frame {
             Some(p) => {
                 let b = p.bounds();
@@ -109,7 +113,7 @@ pub(super) fn draw_graphic(
             (visible.right.ceil() as i64).min(pixmap.width() as i64),
             (visible.bottom.ceil() as i64).min(pixmap.height() as i64),
         );
-        let Some((sampled, ox, oy)) = resample_box(level.as_ref(), &level_to_device, area) else { return };
+        let Some((sampled, ox, oy)) = level.resample(&level_to_device, area) else { return };
         ctx.stats.pattern_images += 1;
         match frame {
             Some(path) => {
@@ -142,6 +146,7 @@ pub(super) fn draw_graphic(
         r.left >= -0.5 && r.top >= -0.5 && r.right <= iw + 0.5 && r.bottom <= ih + 0.5
     });
     let quality = tiny_skia::FilterQuality::Bilinear;
+    let level = level.pixmap();
     if let (Some(path), true) = (frame, covers) {
         let pattern = tiny_skia::Pattern::new(level.as_ref().as_ref(), tiny_skia::SpreadMode::Pad, quality, 1.0, to_skia(&level_to_frame));
         let paint = tiny_skia::Paint { shader: pattern, anti_alias: true, ..Default::default() };

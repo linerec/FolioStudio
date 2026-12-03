@@ -19,6 +19,7 @@ pub const CONTIG_TRAILER_GUID: [u8; 16] = [
 const MARKER_LEN: usize = 32;
 const SEQUENCE_OFFSET: usize = 0x108;
 const DB_PAGES_OFFSET: usize = 0x118;
+const CHECKSUM_OFFSET: usize = PAGE_SIZE - 4;
 const XMP_START: &[u8] = b"<?xpacket begin=";
 
 /// The little-endian u32 at `offset`. The callers check the length first;
@@ -43,6 +44,10 @@ pub struct MasterPage {
 }
 
 impl MasterPage {
+    pub(crate) fn database_len(self) -> u64 {
+        u64::from(self.db_pages) * PAGE_SIZE as u64
+    }
+
     fn parse(page: &[u8]) -> MasterPage {
         MasterPage {
             sequence: le_u64(page, SEQUENCE_OFFSET),
@@ -52,48 +57,48 @@ impl MasterPage {
 }
 
 /// Computes the checksum of a 4096-byte page (A10 R1).
-pub(crate) fn page_checksum(page: &[u8]) -> u32 {
-    assert_eq!(page.len(), PAGE_SIZE);
-    let mut a = 0u32;
-    let mut b = 0u32;
+fn page_checksum(page: &[u8]) -> u32 {
+    let mut sum = 0u32;
+    let mut cumulative = 0u32;
     for lane in 0..8 {
-        for i in (lane..PAGE_SIZE).step_by(8) {
-            a += if i < 0xffc { u32::from(page[i]) } else { 0 };
-            b += a;
+        for offset in (lane..PAGE_SIZE).step_by(8) {
+            if offset < CHECKSUM_OFFSET {
+                sum += u32::from(page[offset]);
+            }
+            cumulative += sum;
         }
     }
-    ((b % 65521) << 16) | (a % 65521)
+    (cumulative % 65521) << 16 | (sum % 65521)
+}
+
+fn valid_master(page: &[u8]) -> bool {
+    let stored = le_u32(page, CHECKSUM_OFFSET);
+    page.starts_with(&crate::header::SIGNATURE) && (stored == 0 || stored == page_checksum(page))
 }
 
 /// Validates and chooses the master page for both reading routes (A10 R2–R5).
 pub(crate) fn select_master_pages(bytes: &[u8]) -> Result<(Header, usize, [MasterPage; 2]), Error> {
-    if bytes.len() < 2 * PAGE_SIZE {
+    let Some(pair) = bytes.get(..2 * PAGE_SIZE) else {
         Header::parse(&bytes[..bytes.len().min(PAGE_SIZE)])?;
         return Err(Error::Truncated {
             needed: 2 * PAGE_SIZE,
             got: bytes.len(),
         });
-    }
-    let pages = [&bytes[..PAGE_SIZE], &bytes[PAGE_SIZE..2 * PAGE_SIZE]];
-    let signatures = pages.map(|p| p[..16] == crate::header::SIGNATURE);
-    if signatures == [false, false] {
-        // Preserve the format-specific diagnostics for non-INDD/legacy input.
-        Header::parse(pages[0])?;
-    }
-    let valid = std::array::from_fn::<_, 2, _>(|i| {
-        let stored = le_u32(pages[i], 0xffc);
-        signatures[i] && (stored == 0 || stored == page_checksum(pages[i]))
-    });
+    };
+    let (first, second) = pair.split_at(PAGE_SIZE);
+    let pages = [first, second];
     let masters = pages.map(MasterPage::parse);
-    let active = match valid {
-        [true, true] => usize::from(masters[0].sequence <= masters[1].sequence),
-        [true, false] => 0,
-        [false, true] => 1,
-        [false, false] => {
-            return Err(Error::Corrupt(
-                "both INDD master pages failed signature/checksum validation".into(),
-            ));
+    let active = (0..2)
+        .filter(|&i| valid_master(pages[i]))
+        .max_by_key(|&i| (masters[i].sequence, i));
+    let Some(active) = active else {
+        if !pages
+            .iter()
+            .any(|page| page.starts_with(&crate::header::SIGNATURE))
+        {
+            Header::parse(first)?;
         }
+        return Err(Error::Corrupt("no valid master page".into()));
     };
     Ok((Header::parse(pages[active])?, active, masters))
 }
@@ -123,10 +128,10 @@ impl<'a> Container<'a> {
         let (header, active, masters) = select_master_pages(bytes)?;
         // Every complete file holds at least its database pages
         // (container.md).
-        let needed = masters[active].db_pages as usize * PAGE_SIZE;
-        if bytes.len() < needed {
+        let needed = masters[active].database_len();
+        if needed > bytes.len() as u64 {
             return Err(Error::Truncated {
-                needed,
+                needed: usize::try_from(needed).unwrap_or(usize::MAX),
                 got: bytes.len(),
             });
         }
@@ -293,6 +298,18 @@ mod tests {
     }
 
     #[test]
+    fn rejects_page_counts_larger_than_a_32_bit_file_offset() {
+        let mut bytes = master(2, 1 << 20);
+        bytes.extend(master(1, 2));
+        assert!(matches!(
+            Container::parse(&bytes),
+            Err(Error::Truncated { needed, got })
+                if needed == usize::try_from(1u64 << 32).unwrap_or(usize::MAX)
+                    && got == 2 * PAGE_SIZE
+        ));
+    }
+
+    #[test]
     fn reports_short_file_of_another_kind_as_not_indd() {
         assert!(matches!(
             Container::parse(b"%PDF-1.5 a short file of another kind"),
@@ -302,12 +319,16 @@ mod tests {
 
     #[test]
     fn picks_master_with_higher_sequence() {
-        let f = file([4, 5], &[]);
-        assert_eq!(Container::parse(&f).unwrap().active, 1);
-        let f = file([9, 8], &[]);
-        assert_eq!(Container::parse(&f).unwrap().active, 0);
-        let f = file([9, 9], &[]);
-        assert_eq!(Container::parse(&f).unwrap().active, 1);
+        for (seq, active) in [
+            ([1 << 32, u32::MAX as u64], 0),
+            ([0, u64::MAX], 1),
+            ([8, 8], 1),
+        ] {
+            let bytes = file(seq, &[]);
+            let c = Container::parse(&bytes).unwrap();
+            assert_eq!(c.active, active);
+            assert_eq!(c.masters.map(|m| m.sequence), seq);
+        }
     }
 
     fn seal_master(bytes: &mut [u8], index: usize) {
@@ -318,41 +339,41 @@ mod tests {
 
     #[test]
     fn bad_newer_master_falls_back_to_valid_signature_and_checksum() {
-        let mut f = file([4, 5], &[]);
-        seal_master(&mut f, 0);
-        seal_master(&mut f, 1);
-        f[PAGE_SIZE + 0x200] ^= 1;
-        assert_eq!(Container::parse(&f).unwrap().active, 0);
-        f[0] ^= 1;
-        assert!(matches!(Container::parse(&f), Err(Error::Corrupt(_))));
+        let mut bytes = file([2, 1], &[]);
+        seal_master(&mut bytes, 0);
+        seal_master(&mut bytes, 1);
+        bytes[0x200] ^= 1;
+        assert_eq!(Container::parse(&bytes).unwrap().active, 1);
+        bytes[PAGE_SIZE + 0x200] ^= 1;
+        assert!(matches!(Container::parse(&bytes), Err(Error::Corrupt(_))));
     }
 
     #[test]
     fn bad_first_signature_does_not_hide_valid_second_master() {
-        let mut f = file([8, 7], &[]);
-        f[0] ^= 1;
-        assert_eq!(Container::parse(&f).unwrap().active, 1);
+        let mut bytes = file([9, 7], &[]);
+        bytes[0] ^= 1;
+        bytes[PAGE_SIZE + 0x18] = 2;
+        let c = Container::parse(&bytes).unwrap();
+        assert_eq!(c.active, 1);
+        assert_eq!(c.header.byte_order, ByteOrder::Big);
     }
 
     #[test]
-    fn zero_master_checksum_is_accepted_as_in_the_reference() {
-        let mut f = file([4, 5], &[]);
-        f[PAGE_SIZE + 0x200] = 0xff;
-        assert_ne!(page_checksum(&f[PAGE_SIZE..2 * PAGE_SIZE]), 0);
-        assert_eq!(Container::parse(&f).unwrap().active, 1);
+    fn zero_master_checksum_accepts_changed_page() {
+        let mut bytes = file([4, 5], &[]);
+        seal_master(&mut bytes, 0);
+        bytes[PAGE_SIZE + 0x200] = 0xA5;
+        assert_eq!(Container::parse(&bytes).unwrap().active, 1);
     }
 
     #[test]
     fn checksum_matches_independent_lane_vectors() {
-        let mut page = vec![0; PAGE_SIZE];
-        assert_eq!(page_checksum(&page), 0);
-        page[0] = 1;
-        assert_eq!(page_checksum(&page), (4096 << 16) | 1);
-        page[0] = 0;
-        page[1] = 1;
-        assert_eq!(page_checksum(&page), (3584 << 16) | 1);
-        page[0xffc..].fill(0xff);
-        assert_eq!(page_checksum(&page), (3584 << 16) | 1);
+        for (offset, weight) in [(0, 4096), (1, 3584), (7, 512), (8, 4095), (0xffb, 2049)] {
+            let mut page = [0; PAGE_SIZE];
+            page[offset] = 1;
+            page[CHECKSUM_OFFSET..].fill(255);
+            assert_eq!(page_checksum(&page), weight << 16 | 1, "offset {offset}");
+        }
     }
 
     #[test]

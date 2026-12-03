@@ -210,6 +210,44 @@ fn document_info_lists_layers_top_first_and_pages_with_their_side() {
 }
 
 #[test]
+fn style_lists_preserve_root_priority_group_paths_and_kind_specific_fields() {
+    use folio_model::StyleEntry;
+
+    let entry = |id: &str, name: &str| StyleEntry {
+        id: id.into(), name: name.into(), ..Default::default()
+    };
+    let mut nested = entry("title", "$ID/Top:Sub:Title");
+    nested.group = vec!["$ID/Top".into(), "Sub".into()];
+    nested.based_on = "parent".into();
+    nested.settings.insert("FillColor".into(), "Color/Black".into());
+    let mut grouped_basic = entry("grouped", "$ID/[Basic Table]");
+    grouped_basic.group = vec!["Group".into()];
+    let mut d = doc();
+    d.styles.table = vec![
+        nested.clone(), grouped_basic, entry("basic", "$ID/[Basic Table]"),
+        entry("body", "Body"), entry("none", "$ID/[No table style]"),
+    ];
+    d.styles.cell = vec![nested.clone()];
+    d.styles.character = vec![nested.clone()];
+    d.styles.object = vec![nested, entry("unused", "Unused")];
+    d.master_spreads[0].items[0].object_style = Some("title".into());
+
+    let info = document_info(&d, &Colors::unmanaged(), true);
+    assert_eq!(ids(&info["tableStyles"]), ["none", "basic", "title", "grouped", "body"]);
+    let row = json!({"id": "title", "name": "Title", "group": ["Top", "Sub"]});
+    assert_eq!(info["characterStyles"][0], row);
+    let mut table_row = row.clone();
+    table_row["basedOn"] = json!("parent");
+    table_row["settings"] = json!({"FillColor": "Color/Black"});
+    assert_eq!(info["tableStyles"][2], table_row);
+    assert_eq!(info["cellStyles"][0], table_row);
+    let mut object_row = row;
+    object_row["used"] = json!(true);
+    assert_eq!(info["objectStyles"][0], object_row);
+    assert_eq!(info["objectStyles"][1]["used"], false);
+}
+
+#[test]
 fn replies_are_json_headers_and_detailed_outlines_are_capped() {
     let mut d = doc();
     // a 500-point zigzag: listed with at most 64 points

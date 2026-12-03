@@ -16,7 +16,7 @@ pub fn resolve_native(path: &Path) -> Option<PathBuf> {
         return Some(PathBuf::from("."));
     }
     if std::fs::symlink_metadata(path).is_ok() {
-        return Some(path.to_path_buf());
+        return Some(disk_spelling(path));
     }
     let parent = resolve_native(path.parent().filter(|p| *p != path)?)?;
     let name = path.file_name()?.to_string_lossy();
@@ -25,6 +25,32 @@ pub fn resolve_native(path: &Path) -> Option<PathBuf> {
         .filter(|e| e.file_name().to_string_lossy().nfc().eq(key.chars()));
     let found = matches.next()?.path();
     matches.next().is_none().then_some(found)
+}
+
+/// APFS finds a name whichever way its Hangul is composed, so an existing path may not be the
+/// disk spelling. Trailing names that differ from the real path only in composition take the
+/// real spelling; the walk stops at the first other difference (a symbolic link, letter case).
+#[cfg(target_os = "macos")]
+fn disk_spelling(path: &Path) -> PathBuf {
+    let Ok(real) = std::fs::canonicalize(path) else { return path.to_path_buf() };
+    let mut asked: Vec<_> = path.components().collect();
+    let mut tail = Vec::new();
+    for found in real.components().rev() {
+        let (Some(std::path::Component::Normal(want)), std::path::Component::Normal(have)) = (asked.last(), found) else { break };
+        if want != &have && !want.to_str().zip(have.to_str()).is_some_and(|(a, b)| a.nfc().eq(b.nfc())) {
+            break;
+        }
+        tail.push(have.to_os_string());
+        asked.pop();
+    }
+    let mut out: PathBuf = asked.iter().collect();
+    out.extend(tail.into_iter().rev());
+    out
+}
+
+#[cfg(not(target_os = "macos"))]
+fn disk_spelling(path: &Path) -> PathBuf {
+    path.to_path_buf()
 }
 
 /// How the saving machine wrote the path.
@@ -224,6 +250,8 @@ mod tests {
         assert_eq!(p.path, "/Users/Shared/magazine/AD_PDF_2022/복김_2024.pdf");
         if cfg!(windows) {
             assert_eq!(p.local_path(), None);
+        } else {
+            assert_eq!(p.local_path().as_deref(), Some(Path::new(&p.path)));
         }
     }
 
@@ -235,6 +263,8 @@ mod tests {
         assert_eq!(p.components, ["Users", "editor", "My Docs", "a.png"]);
         if cfg!(windows) {
             assert_eq!(p.local_path().unwrap(), std::path::PathBuf::from(r"C:\Users\editor\My Docs\a.png"));
+        } else {
+            assert_eq!(p.local_path(), None);
         }
         let q = parse_uri("file:///c:/x/b.jpg").unwrap();
         assert_eq!(q.path, "C:/x/b.jpg");

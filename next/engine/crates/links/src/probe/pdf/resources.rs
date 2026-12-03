@@ -24,6 +24,15 @@ impl Colors {
     }
 }
 
+fn device_color_space(name: &str) -> Option<ColorSpace> {
+    match name {
+        "DeviceRGB" | "RGB" => Some(ColorSpace::Rgb),
+        "DeviceCMYK" | "CMYK" => Some(ColorSpace::Cmyk),
+        "DeviceGray" | "G" => Some(ColorSpace::Gray),
+        _ => None,
+    }
+}
+
 /// Colour space of a /ColorSpace value (name or array), recording spots.
 fn color_space(pdf: &mut Pdf<'_>, o: &Obj, c: &mut Colors, depth: usize) -> Option<ColorSpace> {
     if depth > 8 {
@@ -32,12 +41,10 @@ fn color_space(pdf: &mut Pdf<'_>, o: &Obj, c: &mut Colors, depth: usize) -> Opti
     let o = pdf.resolve(o)?;
     match &o {
         Obj::Name(n) => match n.as_str() {
-            "DeviceRGB" | "CalRGB" | "RGB" => Some(ColorSpace::Rgb),
-            "DeviceCMYK" | "CMYK" => Some(ColorSpace::Cmyk),
-            "DeviceGray" | "CalGray" | "G" => Some(ColorSpace::Gray),
+            "CalRGB" => Some(ColorSpace::Rgb),
+            "CalGray" => Some(ColorSpace::Gray),
             "Lab" => Some(ColorSpace::Lab),
-            "Pattern" => None,
-            _ => None,
+            _ => device_color_space(n),
         },
         Obj::Array(a) => {
             let kind = a.first()?.name()?;
@@ -106,12 +113,6 @@ fn color_space(pdf: &mut Pdf<'_>, o: &Obj, c: &mut Colors, depth: usize) -> Opti
 fn scan_content(data: &[u8], c: &mut Colors) {
     let mut lx = Lexer { b: data, pos: 0 };
     let mut last_name: Option<String> = None;
-    let named = |n: &str| match n {
-        "DeviceRGB" | "RGB" => Some(ColorSpace::Rgb),
-        "DeviceCMYK" | "CMYK" => Some(ColorSpace::Cmyk),
-        "DeviceGray" | "G" => Some(ColorSpace::Gray),
-        _ => None,
-    };
     loop {
         lx.skip_ws();
         let Some(&ch) = data.get(lx.pos) else { break };
@@ -134,7 +135,7 @@ fn scan_content(data: &[u8], c: &mut Colors) {
                 let n = decode_name(lx.word());
                 // inline image: /CS /RGB
                 if matches!(last_name.as_deref(), Some("CS" | "ColorSpace"))
-                    && let Some(s) = named(&n)
+                    && let Some(s) = device_color_space(&n)
                 {
                     c.add(s);
                 }
@@ -150,7 +151,7 @@ fn scan_content(data: &[u8], c: &mut Colors) {
                         b"k" | b"K" => c.add(ColorSpace::Cmyk),
                         b"g" | b"G" => c.add(ColorSpace::Gray),
                         b"cs" | b"CS" => {
-                            if let Some(s) = last_name.as_deref().and_then(named) {
+                            if let Some(s) = last_name.as_deref().and_then(device_color_space) {
                                 c.add(s);
                             }
                         }

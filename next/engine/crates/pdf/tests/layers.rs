@@ -147,6 +147,22 @@ fn acrobat_layers_write_every_layer_in_its_group_with_export_layers_as_the_defau
 }
 
 #[test]
+fn document_object_numbers_and_write_order_are_stable() {
+    let pdf = export_pdf(&four(), Preset::X4, true, ExportLayers::All);
+    let d = lopdf::Document::load_mem(&pdf).unwrap();
+    let mut entries: Vec<_> = d.reference_table.entries.range(1..=10).map(|(&id, entry)| {
+        let lopdf::xref::XrefEntry::Normal { offset, .. } = entry else {
+            panic!("document object {id} has no file offset");
+        };
+        (*offset, id)
+    }).collect();
+    entries.sort_unstable();
+    let ids: Vec<_> = entries.into_iter().map(|(_, id)| id).collect();
+    // Page tree, output profile, XMP, info, five layer groups, then the catalog.
+    assert_eq!(ids, [2, 5, 4, 3, 6, 7, 8, 9, 10, 1]);
+}
+
+#[test]
 fn without_acrobat_layers_export_layers_picks_the_content() {
     let doc = four();
     for (which, want) in [

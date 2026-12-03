@@ -261,6 +261,30 @@ fn fonts_not_embedded_in_placed_pdf() {
 // Links
 
 #[test]
+fn last_link_for_an_owner_supplies_graphic_transparency_and_font_findings() {
+    let d = doc(vec![graphic_frame("frame", "graphic", 0.0, 0.0, 100.0, 100.0, 1.0, 300.0)]);
+    let mut info = image_info(ImageFormat::Pdf, 0, 0, folio_links::ColorSpace::Cmyk, 0);
+    info.vector = true;
+    info.vector_colors = Some(VectorColors { transparency: true, ..Default::default() });
+    info.fonts.push(PlacedFont { name: "Example".into(), kind: "Type1".into(), embedded: false });
+    let mut report = links(vec![
+        entry("graphic", Some(LinkStatus::Missing), None),
+        entry("graphic", found("placed.pdf"), Some(Ok(info))),
+    ]);
+    let layout = DocumentLayout::default();
+    let r = run(&d, &layout, &report);
+    assert!(!has(&r, LINK_MISSING));
+    assert_eq!(find(&r, TRANSPARENCY_USED).data["pdfTransparency"], true);
+    assert_eq!(find(&r, FONT_NOT_EMBEDDED).data["file"], "placed.pdf");
+
+    report.links.reverse();
+    let r = run(&d, &layout, &report);
+    assert_eq!(find(&r, LINK_MISSING).item.as_deref(), Some("frame"));
+    assert!(!has(&r, TRANSPARENCY_USED));
+    assert!(!has(&r, FONT_NOT_EMBEDDED));
+}
+
+#[test]
 fn links_missing_ambiguous_embedded_relocated() {
     let d = doc(vec![
         graphic_frame("f1", "g1", 0.0, 0.0, 100.0, 100.0, 1.0, 300.0),

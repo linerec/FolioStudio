@@ -39,7 +39,14 @@ pub(crate) fn axis_taps(scale: f64, offset: f64, n: u32, from: i64, to: i64) -> 
 /// `to_device`, for the device pixels `area` (x0, y0, x1, y1) the image covers. The result
 /// has a transparent one-pixel border; returns it with its device origin.
 pub(crate) fn resample_box(src: &Pixmap, to_device: &Affine, area: (i64, i64, i64, i64)) -> Option<(Pixmap, i64, i64)> {
-    let (sw, sh) = (src.width(), src.height());
+    let (pixels, _) = src.data().as_chunks::<4>();
+    resample_pixels(pixels, (src.width(), src.height()), |p| *p, to_device, area)
+}
+
+pub(crate) fn resample_pixels<T>(
+    pixels: &[T], (sw, sh): (u32, u32), rgba: impl Fn(&T) -> [u8; 4],
+    to_device: &Affine, area: (i64, i64, i64, i64),
+) -> Option<(Pixmap, i64, i64)> {
     let (a, d, tx, ty) = (to_device.a, to_device.d, to_device.tx, to_device.ty);
     if a.abs() < 1e-12 || d.abs() < 1e-12 {
         return None;
@@ -63,16 +70,15 @@ pub(crate) fn resample_box(src: &Pixmap, to_device: &Affine, area: (i64, i64, i6
     if r_hi <= r_lo {
         return None;
     }
-    let data = src.data();
-    let stride = sw as usize * 4;
+    let stride = sw as usize;
     let mut tmp = vec![0f32; (r_hi - r_lo) * w * 4];
     for sr in r_lo..r_hi {
-        let row = &data[sr * stride..(sr + 1) * stride];
+        let row = &pixels[sr * stride..(sr + 1) * stride];
         let out = &mut tmp[(sr - r_lo) * w * 4..(sr - r_lo + 1) * w * 4];
         for (i, (&(f, e), &j0)) in cols.range.iter().zip(&cols.start).enumerate() {
             let mut acc = [0f32; 4];
             for (k, &wt) in cols.weights[f as usize..e as usize].iter().enumerate() {
-                let px = &row[(j0 as usize + k) * 4..(j0 as usize + k) * 4 + 4];
+                let px = rgba(&row[j0 as usize + k]);
                 for c in 0..4 {
                     acc[c] += wt * px[c] as f32;
                 }

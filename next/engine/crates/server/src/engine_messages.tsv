@@ -62,10 +62,10 @@ edit.toc.notStyle	edit/src/toc/styles.rs	목차 스타일이 아닙니다
 edit.toc.styleInUse	edit/src/toc/styles.rs	이 목차 스타일을 사용하는 이야기가 있습니다
 package.source.unreadable	package/src/lib.rs	원본 문서를 읽을 수 없습니다: {path}: {e}
 package.destination.syncFolder	package/src/lib.rs	원본이 있는 폴더({guarded}) 안입니다. 이 폴더는 Synology Drive 동기화 폴더({sync}) 안이라 패키지 전체가 NAS로 동기화되고 원본과 사본이 섞일 수 있습니다.
-package.copy.openFailed	package/src/lib.rs	원본을 열 수 없음: {e}
-package.copy.readFailed	package/src/lib.rs	원본을 읽는 중 오류: {e}
-package.copy.failed	package/src/lib.rs	{dest} 복사 실패: {e}
-package.copy.changed	package/src/lib.rs	복사하는 동안 원본이 바뀌었거나 크기가 맞지 않음
+package.copy.openFailed	package/src/copy_jobs.rs	원본을 열 수 없음: {e}
+package.copy.readFailed	package/src/copy_jobs.rs	원본을 읽는 중 오류: {e}
+package.copy.failed	package/src/copy_jobs.rs	{dest} 복사 실패: {e}
+package.copy.changed	package/src/copy_jobs.rs	복사하는 동안 원본이 바뀌었거나 크기가 맞지 않음
 package.diskSpace	package/src/lib.rs	디스크 공간이 부족합니다: 필요 약 {need} MB, 남은 공간 {free} MB
 package.staging	package/src/lib.rs;server/src/project.rs	임시 폴더를 만들 수 없습니다: {e}
 package.cancelled	package/src/lib.rs	취소했습니다
@@ -75,8 +75,8 @@ package.leftover	package/src/lib.rs	{message} (임시 폴더를 지우지 못했
 package.linksFolder	package/src/lib.rs	Links 폴더를 만들 수 없습니다: {e}
 package.fontsFolder	package/src/lib.rs	Document fonts 폴더를 만들 수 없습니다: {e}
 package.pdfEngine	package/src/lib.rs	PDF 작성 중 엔진 오류
-package.sourceCopy	package/src/lib.rs	원본 문서를 복사할 수 없습니다: {reason}
-package.copyFailedShort	package/src/lib.rs	{dest} 를 복사하지 못했습니다
+package.sourceCopy	package/src/copy_jobs.rs	원본 문서를 복사할 수 없습니다: {reason}
+package.copyFailedShort	package/src/copy_jobs.rs	{dest} 를 복사하지 못했습니다
 package.reportFailed	package/src/lib.rs	보고서를 쓸 수 없습니다: {e}
 package.busy	server/src/package.rs	이미 패키지를 만드는 중입니다
 package.noParent	server/src/package.rs	패키지 폴더를 고르세요

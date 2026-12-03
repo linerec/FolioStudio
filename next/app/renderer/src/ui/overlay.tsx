@@ -2,15 +2,17 @@
 // guides, frame edges in the layer colour, the selection with its handles, text frame ports.
 // Also hit testing for the selection tools (points from the page's top-left).
 import type { Box, Corner, Matrix, DocumentInfo, ItemInfo, PageItems, PageSide, RGB } from '../inspect';
-import { apply, corners, distance, inside, physicalMargins, unionBox } from '../inspect';
+import { apply, corners, distance, findItem, inside, physicalMargins, unionBox } from '../inspect';
 import { markPlacement, LIVE_SIZE, ANCHOR_BOX, ANCHOR_SQUARE, type ViewMarks } from '../features/view/marks';
 import { diamondPlacement, DIAMOND_HALF } from '../features/view/livecorners';
 import type { LinkStatus } from '../engine';
 import { t as tr } from '../i18n';
 import { columnLines } from './snap';
 import { BracketMarks } from '../features/tools/textpath-handles';
-import type { BracketView } from '../features/tools/useTextPathBrackets';
+import type { BracketView } from '../features/tools/textpath-brackets';
 import { type SmartDraw, SMART_COLOR, SMART_PAGE_COLOR, SMART_PX, hasDraw } from './smartguides';
+
+export { findItem };
 
 export type SelEntry = { page: number; id: string; content: boolean };
 
@@ -90,19 +92,6 @@ export function itemsInRect(items: PageItems, r: [number, number, number, number
     const b = it.bounds;
     return b[0] <= r[2] && b[2] >= r[0] && b[1] <= r[3] && b[3] >= r[1];
   });
-}
-
-export function findItem(items: PageItems | null | undefined, id: string): { item: ItemInfo; path: ItemInfo[] } | null {
-  if (!items) return null;
-  const walk = (list: ItemInfo[], up: ItemInfo[]): { item: ItemInfo; path: ItemInfo[] } | null => {
-    for (const it of list) {
-      if (it.id === id) return { item: it, path: [...up, it] };
-      const r = walk(it.children, [...up, it]);
-      if (r) return r;
-    }
-    return null;
-  };
-  return walk(items.items, []) ?? walk(items.masterItems, []);
 }
 
 type OverlayProps = {

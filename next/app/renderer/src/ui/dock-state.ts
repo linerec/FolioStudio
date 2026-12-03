@@ -54,12 +54,6 @@ export function withViews(s: DockState, seed: SidebarSeed = {}): DockState {
   return next;
 }
 
-/** The layout of an older version of the app kept in the window's own storage: read once, then the settings hold it. */
-const LEGACY_STORE = 'folio.workspace.classic.v1';
-function legacy(): unknown {
-  try { return JSON.parse(localStorage.getItem(LEGACY_STORE) ?? 'null'); } catch { return null; }
-}
-
 /** What a drag carries: one panel, or all the panels of a group. */
 type Source = { kind: 'panel'; id: PanelId } | { kind: 'group'; zone: 'strip' | Area | 'floating'; group: number };
 /** A panel drag in progress: what it carries, where it would land (`key`, and the part of the screen it would take: `preview`), and the
@@ -115,7 +109,7 @@ export function useDock() {
   const [drag, setDrag] = useState<Drag | null>(null);
   const justDragged = useRef(false);
 
-  usePanelState({ state, setState, stateRef, flyout, setFlyout, hidden, setHidden }, dockEnv, legacy,
+  usePanelState({ state, setState, stateRef, flyout, setFlyout, hidden, setHidden }, dockEnv,
     (d, seed) => withViews(d, seed && typeof seed === 'object' ? seed as SidebarSeed : {}));
 
   const where = useCallback((id: PanelId) => {

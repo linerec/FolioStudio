@@ -4,13 +4,13 @@ use super::geometry::{page_rects, side};
 use super::r3;
 use super::swatches::swatch_json;
 use folio_color::Colors;
-use folio_model::Document;
+use folio_model::{Document, StyleEntry};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
 /// The style's name as the panels show it: InDesign's own styles by their interface names,
 /// others without `$ID/` and without the group path InDesign writes before them.
-fn style_name(raw: &str, group: &[String]) -> String {
+fn style_name(raw: &str, group: &[&str]) -> String {
     let builtin = match raw {
         "$ID/[No paragraph style]" => Some("[No Paragraph Style]"),
         "$ID/NormalParagraphStyle" => Some("[Basic Paragraph]"),
@@ -25,7 +25,7 @@ fn style_name(raw: &str, group: &[String]) -> String {
     }
     let name = raw.strip_prefix("$ID/").unwrap_or(raw);
     if !group.is_empty() {
-        let prefix = group.iter().map(|g| g.strip_prefix("$ID/").unwrap_or(g)).collect::<Vec<_>>().join(":") + ":";
+        let prefix = group.join(":") + ":";
         if let Some(rest) = name.strip_prefix(&prefix)
             && !rest.is_empty()
         {
@@ -37,27 +37,33 @@ fn style_name(raw: &str, group: &[String]) -> String {
 
 /// Styles with InDesign's own root styles first (in the panels' order), the rest in
 /// document order.
-fn styles_json(entries: &[folio_model::StyleEntry], first: &[&str]) -> Value {
-    let mut list: Vec<&folio_model::StyleEntry> = entries.iter().collect();
-    list.sort_by_key(|e| if e.group.is_empty() { first.iter().position(|f| *f == e.name).unwrap_or(usize::MAX) } else { usize::MAX });
-    Value::Array(
-        list.into_iter()
-            .map(|e| {
-                let group: Vec<&str> = e.group.iter().map(|g| g.strip_prefix("$ID/").unwrap_or(g)).collect();
-                json!({"id": e.id, "name": style_name(&e.name, &e.group), "group": group})
-            })
-            .collect(),
-    )
+fn style_rows<'a>(entries: &'a [StyleEntry], first: &[&str]) -> impl Iterator<Item = (&'a StyleEntry, Value)> {
+    let mut list: Vec<_> = entries.iter().collect();
+    list.sort_by_key(|entry| {
+        if entry.group.is_empty() {
+            first.iter().position(|name| *name == entry.name).unwrap_or(usize::MAX)
+        } else {
+            usize::MAX
+        }
+    });
+    list.into_iter().map(|entry| {
+        let group: Vec<_> = entry.group.iter().map(|g| g.strip_prefix("$ID/").unwrap_or(g)).collect();
+        let row = json!({"id": entry.id, "name": style_name(&entry.name, &group), "group": group});
+        (entry, row)
+    })
+}
+
+fn styles_json(entries: &[StyleEntry], first: &[&str]) -> Value {
+    style_rows(entries, first).map(|(_, row)| row).collect()
 }
 
 /// Cell and table styles: with the style each is based on and its settings (the style dialogs edit them).
-fn table_styles_json(entries: &[folio_model::StyleEntry], first: &[&str]) -> Value {
-    let mut list: Vec<&folio_model::StyleEntry> = entries.iter().collect();
-    list.sort_by_key(|e| if e.group.is_empty() { first.iter().position(|f| *f == e.name).unwrap_or(usize::MAX) } else { usize::MAX });
-    Value::Array(list.into_iter().map(|e| {
-        let group: Vec<&str> = e.group.iter().map(|g| g.strip_prefix("$ID/").unwrap_or(g)).collect();
-        json!({"id": e.id, "name": style_name(&e.name, &e.group), "group": group, "basedOn": e.based_on, "settings": e.settings})
-    }).collect())
+fn table_styles_json(entries: &[StyleEntry], first: &[&str]) -> Value {
+    style_rows(entries, first).map(|(entry, mut row)| {
+        row["basedOn"] = json!(entry.based_on);
+        row["settings"] = json!(entry.settings);
+        row
+    }).collect()
 }
 
 /// The cell or table style groups, each with its `Self` and the group names from the top (`CellStyleGroup/$ID/Grp%3aSub`: Grp, Sub).
@@ -70,7 +76,7 @@ fn style_groups_json(ids: &[String]) -> Value {
 }
 
 /// The object styles as the panel lists them, with `used`: applied to an item of a page or of a parent page (Select All Unused).
-fn object_styles_json(doc: &Document, entries: &[folio_model::StyleEntry]) -> Value {
+fn object_styles_json(doc: &Document, entries: &[StyleEntry]) -> Value {
     fn collect<'a>(items: &'a [folio_model::PageItem], used: &mut std::collections::HashSet<&'a str>) {
         for item in items {
             if let Some(s) = item.object_style.as_deref() {
@@ -85,12 +91,11 @@ fn object_styles_json(doc: &Document, entries: &[folio_model::StyleEntry]) -> Va
     for spread in doc.spreads.iter().chain(&doc.master_spreads) {
         collect(&spread.items, &mut used);
     }
-    let Value::Array(mut list) = styles_json(entries, &["$ID/[None]", "$ID/[Normal Graphics Frame]", "$ID/[Normal Text Frame]", "$ID/[Normal Grid]"]) else { return Value::Null };
-    for row in &mut list {
-        let is_used = row["id"].as_str().is_some_and(|id| used.contains(id));
-        row["used"] = json!(is_used);
-    }
-    Value::Array(list)
+    let first = &["$ID/[None]", "$ID/[Normal Graphics Frame]", "$ID/[Normal Text Frame]", "$ID/[Normal Grid]"];
+    style_rows(entries, first).map(|(entry, mut row)| {
+        row["used"] = json!(used.contains(entry.id.as_str()));
+        row
+    }).collect()
 }
 
 pub(super) fn document_info(doc: &Document, colors: &Colors, facing: bool) -> Value {
@@ -216,7 +221,7 @@ mod tests {
         assert_eq!(style_name("$ID/NormalParagraphStyle", &[]), "[Basic Paragraph]");
         assert_eq!(style_name("$ID/[No paragraph style]", &[]), "[No Paragraph Style]");
         assert_eq!(style_name("$ID/[Normal Text Frame]", &[]), "[Basic Text Frame]");
-        assert_eq!(style_name("Heads:Sub:Title", &["$ID/Heads".into(), "Sub".into()]), "Title");
+        assert_eq!(style_name("Heads:Sub:Title", &["Heads", "Sub"]), "Title");
         assert_eq!(style_name("Body", &[]), "Body");
         let entries = vec![
             folio_model::StyleEntry { id: "ParagraphStyle/Body".into(), name: "Body".into(), group: vec![], ..Default::default() },

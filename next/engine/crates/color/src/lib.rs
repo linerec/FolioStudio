@@ -30,6 +30,7 @@ mod document;
 mod grid;
 mod gradient;
 mod picker;
+mod photo;
 mod proof;
 pub use convert::{ColorConverter, ConvertSettings, auto_name_cmyk, auto_name_rgb};
 pub use gradient::GradientCurve;
@@ -215,6 +216,15 @@ impl Colors {
             (BlendSpace::Cmyk, Some(t), _) => map_pixels(px, |rgb| t.eval(rgb)),
             (_, _, Some(t)) => map_pixels(px, |rgb| t.eval(rgb)),
             _ => {}
+        }
+    }
+
+    /// RGB pixels of a large preview eligible for accelerated conversion.
+    pub fn large_rgba_to_display(&self, px: &mut [u8], blend: BlendSpace) {
+        if let (BlendSpace::Cmyk, Some(grid)) = (blend, &self.rgb_cmyk_px) {
+            map_pixels(px, |rgb| grid.eval_pixel(rgb));
+        } else {
+            self.rgba_to_display(px, blend);
         }
     }
 

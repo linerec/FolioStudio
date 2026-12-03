@@ -1,7 +1,7 @@
 import { t as tr } from '../../i18n';
 import { useRef, useState } from 'react';
 import { getStyleShortcut } from '../../engine';
-import { shortcutSpecFromEvent } from '../styleshortcuts';
+import { shortcutSpecFromEvent } from '../style-shortcut-spec';
 import { commandOwner } from '../commandowner';
 
 /** Style Options "Shortcut" field (measured in InDesign 2025, oracle/rules/stylekeys.ko.md): a key press replaces the content with the

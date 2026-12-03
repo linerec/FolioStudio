@@ -43,7 +43,7 @@ i18n.setLanguage('system', 'ko-KR'); assert.equal(i18n.currentLanguage(), 'ko');
 i18n.setLanguage('system', 'fr-FR'); assert.equal(i18n.currentLanguage(), 'en');
 i18n.setLanguage('ko', 'en-US'); assert.equal(i18n.currentLanguage(), 'ko');
 // Every migrated literal message key must exist (dynamic command/menu keys checked above).
-const checked = ['App.tsx', 'project.tsx', 'package.tsx', 'print.tsx', 'ui/docview.tsx', 'ui/menu.tsx', 'ui/dialog-frame.tsx'];
+const checked = ['App.tsx', 'project.tsx', 'package.tsx', 'print.tsx', 'ui/docview.tsx', 'ui/menu.tsx', 'ui/dialog-frame.tsx', 'ui/dialog/DialogFields.tsx'];
 for (const file of checked) {
   for (const { key } of inspect(path.join(root, file)).calls) assert.ok(i18n.hasTranslation(key), `${file}: ${key}`);
 }

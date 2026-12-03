@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { tr } from '../i18n';
 import { ai, useTurn, type Entry } from './runtime';
 import {SavedChip} from './SavedChip';
+import {chipLabel} from './attachments';
 import { Markdown } from './Markdown';
 
-type Actions = { refresh:()=>Promise<void>; error:(e:string)=>void; reveal:(doc:string,id:string)=>Promise<void>; label:(id:string)=>string; canRetry:(turn:string)=>boolean; retry:(turn:string,user?:Entry)=>void };
+type Actions = { refresh:()=>Promise<void>; error:(e:string)=>void; reveal:(doc:string,id:string)=>Promise<void>; label:(id:string)=>string|undefined; canRetry:(turn:string)=>boolean; retry:(turn:string,user?:Entry)=>void };
 const pretty = (value:unknown) => JSON.stringify(value,null,2);
-export function Changes({event,restored,actions,documentId,documentName}:{event:Entry;restored:Set<string>;actions:Actions;documentId?:string;documentName?:string}) {
+export function Changes({event,attachments,restored,actions,documentId,documentName}:{event:Entry;attachments?:Entry['attachments'];restored:Set<string>;actions:Actions;documentId?:string;documentName?:string}) {
   const [plan,setPlan] = useState<{cmd:string;rev:number;steps:string[]}|null>(null);
   const [kept,setKept] = useState(false);
   const [busy,setBusy] = useState(false);
@@ -28,9 +29,16 @@ export function Changes({event,restored,actions,documentId,documentName}:{event:
   return <>{documents.map(d=>{
     const current=documentId===d.document;
     const done=restored.has(d.document);
+    const labels=new Map<string,string>();
+    for(const attachment of attachments??[]){
+      if(attachment.document!==d.document || attachment.page==null)continue;
+      for(const object of attachment.objects??[]){
+        labels.set(object.id,chipLabel({kind:'objects',page:attachment.page,objects:[object]}));
+      }
+    }
     return <section className="ai-card ai-change" key={d.document}>
-      <strong>{tr('문서 변경')}</strong><small title={d.document}>{current && documentName ? documentName : d.document}</small>
-      <div title={d.summary.commands.join(', ')}>{tr('명령 {0}개 · 변경 항목 {1}개',{0:d.summary.commands.length,1:d.summary.changedIds.length})}</div>{d.summary.changedIds.map(id=><button key={id} data-object-id={id} title={id} disabled={!current||done} onClick={()=>void actions.reveal(d.document,id).catch(e=>actions.error(String(e)))}>{current?actions.label(id):id}</button>)}
+      <strong>{tr('문서 변경')}</strong><small title={d.document}>{current && documentName ? documentName : tr('문서')}</small>
+      <div title={d.summary.commands.join(', ')}>{tr('명령 {0}개 · 변경 항목 {1}개',{0:d.summary.commands.length,1:d.summary.changedIds.length})}</div>{d.summary.changedIds.map((id,i)=><button key={id} data-object-id={id} title={id} disabled={!current||done} onClick={()=>void actions.reveal(d.document,id).catch(e=>actions.error(String(e)))}>{labels.get(id) || (current && actions.label(id)) || tr('변경 항목 {0}',{0:i+1})}</button>)}
       {done ? <p>{tr('되돌렸습니다.')}</p> : <div className="ai-actions"><button disabled={kept||busy} onClick={()=>setKept(true)}>{tr('유지')}</button>
         <button data-ai-revert disabled={!current||!!active||busy} onClick={()=>void restore('aiRevertTurn')}>{tr('되돌리기')}</button>
         <button disabled={!current||!!active||busy} onClick={()=>void restore('aiRestoreCheckpoint')}>{tr('여기로 되돌리기')}</button></div>}
@@ -85,7 +93,7 @@ export function Transcript({revision,pages,path,records,actions,documentId,docum
       case 'permission': return <Permission key={key} e={r} live={active?.turnId===r.turnId && latest===r} error={actions.error}/>;
       case 'end': return <div key={key}>{r.error && <aside role="alert">{r.error}<button disabled={!!active||!users.has(r.turnId)&&!actions.canRetry(r.turnId)} onClick={()=>actions.retry(r.turnId,users.get(r.turnId))}>{tr('다시 해 보기')}</button></aside>}
         {r.status==='stopped' && <small>{tr('작업을 멈췄습니다.')}</small>}
-        <Changes event={r} documentId={documentId} documentName={documentName} actions={actions} restored={new Set(records.filter(x=>x.kind==='restore' && x.turnId===r.turnId).map(x=>String(x.result?.document)))}/></div>;
+        <Changes event={r} attachments={users.get(r.turnId)?.attachments} documentId={documentId} documentName={documentName} actions={actions} restored={new Set(records.filter(x=>x.kind==='restore' && x.turnId===r.turnId).map(x=>String(x.result?.document)))}/></div>;
       default:return null;
       }
     })}

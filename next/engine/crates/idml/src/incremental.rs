@@ -10,7 +10,10 @@
 //! hyperlinks, endnote numbers, table-of-contents stories, trap assignments). When a change reaches any of them in a way that is not
 //! handled here, `update` says why it cannot and leaves the base as it was: the caller reads everything again.
 
-use crate::{Facts, Globals, assign_sections, fonts_used, globals, items, package, read_items, saved, textpath, xml::Element};
+use crate::document::{Facts, Globals, build_with_facts, globals};
+use crate::document::references::fonts_used;
+use crate::document::spreads::{assign_sections, read_items};
+use crate::{items, package, saved, textpath, xml::Element};
 use crate::{Document, Error, ReaderData, Warnings};
 use folio_model::{Spread, Story, TextVariable};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -60,7 +63,7 @@ impl ReadBase {
         let texts = package::from_parts(parts)?;
         let bytes = parts.values().map(|t| t.len() as u64).sum();
         let pkg = package::parse(&texts)?;
-        let (doc, facts) = crate::build_with_facts(&pkg, idml, bytes, data)?;
+        let (doc, facts) = build_with_facts(&pkg, idml, bytes, data)?;
         Ok(Self::from_document(doc, facts, idml, data))
     }
 

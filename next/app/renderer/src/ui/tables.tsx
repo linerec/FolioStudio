@@ -13,6 +13,7 @@ import { STROKE_TYPES } from './stroke';
 import { TextNumberField, formatInteger, formatNumeric, parseInteger, parseNumeric, stepOfLength } from './controls/lengthfield';
 import { FillPatterns, type PatternTab, type PatternValues, StrokePatterns, patternChanges, patternsValid } from './tablepatterns';
 import type { TableActions, TableSelection, TextSelectionState } from './textedit';
+import { selectedCells } from './table-selection';
 import { cellRotationCommands } from './tablecellrotation';
 import { cellDirectionCommands } from './tablecelldirection';
 import { tableKeyCommands } from './tablekeys';
@@ -38,11 +39,7 @@ const SOLID = 'StrokeStyle/$ID/Solid';
 export const SIDE_NAMES = () => [tr('위쪽'), tr('왼쪽'), tr('아래쪽'), tr('오른쪽')];
 export const VERTICAL = () => [['TopAlign', tr('위쪽')], ['CenterAlign', tr('가운데')], ['BottomAlign', tr('아래쪽')], ['JustifyAlign', tr('양쪽 정렬')]] as const;
 
-/** The cells (their [column, row]) whose first row and column lie in the selection. */
-export function selectedCells(sel: TableSelection): Cell[] {
-  const [c0, r0] = sel.from, [c1, r1] = sel.to;
-  return sel.info.cells.filter((c) => c.cell[0] >= c0 && c.cell[0] <= c1 && c.cell[1] >= r0 && c.cell[1] <= r1).map((c) => c.cell);
-}
+export { selectedCells } from './table-selection';
 export const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, k) => a + k);
 export const anchorCell = (sel: TableSelection) => sel.info.cells.find((c) => c.cell[0] === sel.from[0] && c.cell[1] === sel.from[1]) ?? sel.info.cells[0];
 
@@ -66,6 +63,9 @@ export function tableCommands({ editable, text, cells, actions, edit, open, clip
 }): Record<string, Partial<Command>> {
   const sel = editable ? cells : null;
   const when = (ok: boolean, run: () => void) => ({ run: ok ? run : undefined });
+  const withCells = (run: (selection: TableSelection) => void, enabled = true) => ({
+    run: sel && enabled ? () => run(sel) : undefined,
+  });
   const table = sel?.table ?? '';
   const info = sel?.info;
   const rows = info?.rows.length ?? 0, columns = info?.columns.length ?? 0;
@@ -74,27 +74,41 @@ export function tableCommands({ editable, text, cells, actions, edit, open, clip
   const select = (a: Cell, b: Cell) => actions.current?.select(a, b);
   const header = info?.header ?? 0, footer = info?.footer ?? 0;
   // Convert Rows: the selected rows, when they are next to the header or footer
-  const [r0, r1] = sel ? [sel.from[1], sel.to[1]] : [0, 0];
+  const [firstRow, lastRow] = sel ? [sel.from[1], sel.to[1]] : [0, 0];
+  const [firstColumn, lastColumn] = sel ? [sel.from[0], sel.to[0]] : [0, 0];
+  const rowCount = lastRow - firstRow + 1, columnCount = lastColumn - firstColumn + 1;
   const bodyEnd = rows - footer;
   const convert = (to: 'header' | 'body' | 'footer', ok: boolean) => when(!!sel && ok, () => {
     const label = { header: tr('머리글로 변환'), body: tr('본문으로 변환'), footer: tr('바닥글로 변환') }[to];
-    edit(label, [{ op: 'convertRows', table, at: r0, count: r1 - r0 + 1, to }]);
+    edit(label, [{ op: 'convertRows', table, at: firstRow, count: rowCount, to }]);
   });
   // Convert Cell to Graphic Cell / Text Cell: the selected cells that are not of that kind yet
   // (InDesign enables Convert Cell to Graphic Cell only in an empty cell: tables-cells.json cell-menu-graphic-empty)
-  const cellAt = (c: Cell) => sel?.info.cells.find((x) => x.cell[0] === c[0] && x.cell[1] === c[1]);
+  const selected = sel ? selectedCells(sel) : [];
+  const cellAt = (c: Cell) => info?.cells.find((x) => x.cell[0] === c[0] && x.cell[1] === c[1]);
   const convertCells = (graphic: boolean) => {
-    const todo = sel ? selectedCells(sel).filter((c) => !!cellAt(c)?.graphic !== graphic && (!graphic || !!cellAt(c)?.empty)) : [];
+    const todo = selected.filter((c) => !!cellAt(c)?.graphic !== graphic && (!graphic || !!cellAt(c)?.empty));
     return when(todo.length > 0, () => edit(graphic ? tr('셀을 그래픽 셀로 변환') : tr('셀을 텍스트 셀로 변환'), [{ op: 'setCellType', table, cells: todo, graphic }]));
   };
-  const toHeader = r0 <= header && r1 >= header && r1 < bodyEnd && r1 + 1 + footer < rows;
-  const toFooter = r1 + 1 >= bodyEnd && r0 < bodyEnd && r0 >= header && header + rows - r0 < rows;
-  const toBody = (r1 + 1 === header && r0 < header) || (r0 === bodyEnd && footer > 0);
+  const toHeader = firstRow <= header && lastRow >= header && lastRow < bodyEnd && lastRow + 1 + footer < rows;
+  const toFooter = lastRow + 1 >= bodyEnd && firstRow < bodyEnd && firstRow >= header && header + rows - firstRow < rows;
+  const toBody = (lastRow + 1 === header && firstRow < header) || (firstRow === bodyEnd && footer > 0);
+  const paste = (before: boolean) => {
+    if (!clip || (clip.kind === 'rows' ? clip.columns !== columns : clip.rows !== rows)) return { run: undefined };
+    return withCells(({ from, to }) => {
+      const axis = clip.kind === 'rows' ? 1 : 0;
+      const at = before ? from[axis] : to[axis];
+      edit(before ? tr('앞에 붙이기') : tr('뒤에 붙이기'), [{
+        op: clip.kind === 'rows' ? 'pasteRows' : 'pasteColumns', table, ...(clip.table === table ? {} : { source: clip.table }),
+        from: clip.from, to: clip.to, at, before,
+      }]);
+    });
+  };
   return {
-    'id.table.distributeRowsEvenly': when(!!sel && sel.to[1] > sel.from[1], () =>
-      edit(tr('행을 균등하게 분배'), [{ op: 'distributeRows', table, first: sel!.from[1], last: sel!.to[1] }])),
-    'id.table.distributeColumnsEvenly': when(!!sel && sel.to[0] > sel.from[0], () =>
-      edit(tr('열을 균등하게 분배'), [{ op: 'distributeColumns', table, first: sel!.from[0], last: sel!.to[0] }])),
+    'id.table.distributeRowsEvenly': when(!!sel && lastRow > firstRow, () =>
+      edit(tr('행을 균등하게 분배'), [{ op: 'distributeRows', table, first: firstRow, last: lastRow }])),
+    'id.table.distributeColumnsEvenly': when(!!sel && lastColumn > firstColumn, () =>
+      edit(tr('열을 균등하게 분배'), [{ op: 'distributeColumns', table, first: firstColumn, last: lastColumn }])),
     'id.table.convertTableToText': when(!!sel, () => { actions.current?.exit(); edit(tr('표를 텍스트로 변환'), [{ op: 'convertTableToText', table }]); }),
     // Go to Row selects a row; Edit Header / Edit Footer put the cursor in their first cell
     'id.table.goToRow': when(!!sel, () => open({ kind: 'goToRow' })),
@@ -108,8 +122,8 @@ export function tableCommands({ editable, text, cells, actions, edit, open, clip
     'id.ctx.table.convertToFooterRows': convert('footer', toFooter),
     // in a story's text (not a cell's: tables in cells are not built yet)
     'table.create': when(editable && !!text && !cells, () => open({ kind: 'create' })),
-    'table.convertText': when(editable && !!text && !cells && text.start < text.end, () =>
-      edit(tr('텍스트를 표로 변환'), [{ op: 'convertToTable', story: text!.story, start: text!.start, end: text!.end }])),
+    'table.convertText': { run: editable && text && !cells && text.start < text.end ? () =>
+      edit(tr('텍스트를 표로 변환'), [{ op: 'convertToTable', story: text.story, start: text.start, end: text.end }]) : undefined },
     'id.table.tableOptions.tableSetup': when(!!sel, () => open({ kind: 'table', tab: 'setup' })),
     'id.table.tableOptions.headersAndFooters': when(!!sel, () => open({ kind: 'table', tab: 'setup' })),
     'id.table.tableOptions.alternatingRowStrokes': when(!!sel?.info.options, () => open({ kind: 'table', tab: 'rowStrokes' })),
@@ -122,37 +136,37 @@ export function tableCommands({ editable, text, cells, actions, edit, open, clip
     'id.table.cellOptions.diagonalLines': when(!!sel, () => open({ kind: 'cell', tab: 'diagonal' })),
     'id.table.convertCellToGraphicCell': convertCells(true),
     // Keep Options from the keys (tools-c2; InDesign's commands without default keys): Keep with Next Row turned on/off, Start Row
-    'table.key.keepWithNextRow': when(!!sel, () => { const rows = range(sel!.from[1], sel!.to[1]); edit(tr('다음 행과 함께 유지'), [{ op: 'setRowKeeps', table, rows, keep_with_next: !sel!.info.rows[sel!.from[1]]?.keepWithNext, start: undefined }]); }),
-    ...Object.fromEntries(ROW_STARTS.map(([v, label]) => [`table.key.startRow.${v}`, when(!!sel, () => edit(tr('행 시작: {0}', { 0: label() }), [{ op: 'setRowKeeps', table, rows: range(sel!.from[1], sel!.to[1]), keep_with_next: undefined, start: v }]))])),
+    'table.key.keepWithNextRow': withCells(({ info }) => edit(tr('다음 행과 함께 유지'), [{
+      op: 'setRowKeeps', table, rows: range(firstRow, lastRow), keep_with_next: !info.rows[firstRow]?.keepWithNext, start: undefined,
+    }])),
+    ...Object.fromEntries(ROW_STARTS.map(([v, label]) => [`table.key.startRow.${v}`, when(!!sel, () => edit(tr('행 시작: {0}', { 0: label() }), [{ op: 'setRowKeeps', table, rows: range(firstRow, lastRow), keep_with_next: undefined, start: v }]))])),
     'id.table.convertCellToTextCell': convertCells(false),
     'id.table.insert.row': when(!!sel, () => open({ kind: 'insert', what: 'rows' })),
     'id.table.insert.column': when(!!sel, () => open({ kind: 'insert', what: 'columns' })),
     // Paste Before / After: the copied rows (columns) go beside the selected ones; the table has to have as many columns (rows)
-    ...Object.fromEntries([true, false].map((before) => [before ? 'id.table.pasteBefore' : 'id.table.pasteAfter', when(!!sel && !!clip && (clip.kind === 'rows' ? clip.columns === columns : clip.rows === rows), () => {
-      const c = clip!, at = c.kind === 'rows' ? (before ? sel!.from[1] : sel!.to[1]) : (before ? sel!.from[0] : sel!.to[0]);
-      edit(before ? tr('앞에 붙이기') : tr('뒤에 붙이기'), [{ op: c.kind === 'rows' ? 'pasteRows' : 'pasteColumns', table, ...(c.table === table ? {} : { source: c.table }), from: c.from, to: c.to, at, before }]);
-    })])),
-    'id.table.delete.row': when(!!sel && sel.to[1] - sel.from[1] + 1 < rows, () =>
-      edit(tr('행 삭제'), [{ op: 'deleteRows', table, at: sel!.from[1], count: sel!.to[1] - sel!.from[1] + 1 }])),
-    'id.table.delete.column': when(!!sel && sel.to[0] - sel.from[0] + 1 < columns, () =>
-      edit(tr('열 삭제'), [{ op: 'deleteColumns', table, at: sel!.from[0], count: sel!.to[0] - sel!.from[0] + 1 }])),
+    'id.table.pasteBefore': paste(true),
+    'id.table.pasteAfter': paste(false),
+    'id.table.delete.row': when(!!sel && rowCount < rows, () =>
+      edit(tr('행 삭제'), [{ op: 'deleteRows', table, at: firstRow, count: rowCount }])),
+    'id.table.delete.column': when(!!sel && columnCount < columns, () =>
+      edit(tr('열 삭제'), [{ op: 'deleteColumns', table, at: firstColumn, count: columnCount }])),
     'id.table.delete.table': when(!!sel, () => { actions.current?.exit(); edit(tr('표 삭제'), [{ op: 'deleteTable', table }]); }),
-    'id.table.select.cell': when(!!sel, () => select(sel!.anchor, sel!.anchor)),
-    'id.table.select.row': when(!!sel, () => select([0, sel!.from[1]], [columns - 1, sel!.to[1]])),
-    'id.table.select.column': when(!!sel, () => select([sel!.from[0], 0], [sel!.to[0], rows - 1])),
+    'id.table.select.cell': withCells(({ anchor }) => select(anchor, anchor)),
+    'id.table.select.row': when(!!sel, () => select([0, firstRow], [columns - 1, lastRow])),
+    'id.table.select.column': when(!!sel, () => select([firstColumn, 0], [lastColumn, rows - 1])),
     'id.table.select.table': when(!!sel, () => select([0, 0], [columns - 1, rows - 1])),
     'id.table.select.headerRows': when(!!sel && header > 0, () => select([0, 0], [columns - 1, header - 1])),
     'id.table.select.bodyRows': when(!!sel && rows - header - footer > 0, () => select([0, header], [columns - 1, rows - footer - 1])),
     'id.table.select.footerRows': when(!!sel && footer > 0, () => select([0, rows - footer], [columns - 1, rows - 1])),
-    'table.merge': when(!!sel && !single, () => edit(tr('셀 병합'), [{ op: 'mergeCells', table, from: sel!.from, to: sel!.to }])),
-    'id.table.unmergeCells': when(!!sel && (span[0] > 1 || span[1] > 1) && selectedCells(sel).length === 1, () =>
-      edit(tr('셀 병합 해제'), [{ op: 'unmergeCell', table, cell: sel!.from }])),
-    'id.table.splitCellHorizontally': when(!!sel && selectedCells(sel).length === 1 && span[1] === 1, () =>
-      edit(tr('셀을 가로로 분할'), [{ op: 'splitCell', table, cell: sel!.from, vertical: false }])),
-    'id.table.splitCellVertically': when(!!sel && selectedCells(sel).length === 1 && span[0] === 1, () =>
-      edit(tr('셀을 세로로 분할'), [{ op: 'splitCell', table, cell: sel!.from, vertical: true }])),
-    ...cellRotationCommands(sel, sel ? selectedCells(sel) : [], edit),
-    ...cellDirectionCommands(sel, sel ? selectedCells(sel) : [], edit),
+    'table.merge': withCells(({ from, to }) => edit(tr('셀 병합'), [{ op: 'mergeCells', table, from, to }]), !single),
+    'id.table.unmergeCells': withCells(({ from }) =>
+      edit(tr('셀 병합 해제'), [{ op: 'unmergeCell', table, cell: from }]), (span[0] > 1 || span[1] > 1) && selected.length === 1),
+    'id.table.splitCellHorizontally': withCells(({ from }) =>
+      edit(tr('셀을 가로로 분할'), [{ op: 'splitCell', table, cell: from, vertical: false }]), selected.length === 1 && span[1] === 1),
+    'id.table.splitCellVertically': withCells(({ from }) =>
+      edit(tr('셀을 세로로 분할'), [{ op: 'splitCell', table, cell: from, vertical: true }]), selected.length === 1 && span[0] === 1),
+    ...cellRotationCommands(sel, selected, edit),
+    ...cellDirectionCommands(sel, selected, edit),
     ...tableKeyCommands(sel, actions),
     ...tableSizeKeyCommands(sel, actions, units),
     ...tableClearCommands(sel, editable, edit),
@@ -179,13 +193,22 @@ export const MAX_BODY_ROWS = 10000;
 
 const count = (text: string, min: number, max: number) => { const n = Number(text); return Number.isInteger(n) && n >= min && n <= max ? n : null; };
 
+function tableSize(body: string, cols: string, head: string, foot: string) {
+  const rows = count(body, 1, MAX_BODY_ROWS), columns = count(cols, 1, 200);
+  const header = count(head, 0, 25), footer = count(foot, 0, 25);
+  return rows !== null && columns !== null && header !== null && footer !== null
+    ? { rows, columns, header, footer } : null;
+}
+
 /** Table ▸ Create Table: body rows, columns, header and footer rows at the insertion point. */
 export function CreateTableDialog({ text, edit, close }: { text: TextSelectionState; edit: Edit; close: () => void }) {
   const [body, setBody] = useState('4'), [cols, setCols] = useState('4'), [head, setHead] = useState('0'), [foot, setFoot] = useState('0');
-  const b = count(body, 1, MAX_BODY_ROWS), c = count(cols, 1, 200), h = count(head, 0, 25), f = count(foot, 0, 25);
-  const ok = b !== null && c !== null && h !== null && f !== null;
+  const size = tableSize(body, cols, head, foot);
+  const submit = () => {
+    if (size) edit(tr('표 만들기'), [{ op: 'insertTable', story: text.story, at: text.start, ...size }]);
+  };
   return (
-    <Modal title={tr('표 만들기')} close={close} ok={ok} submit={() => edit(tr('표 만들기'), [{ op: 'insertTable', story: text.story, at: text.start, rows: b!, columns: c!, header: h!, footer: f! }])}>
+    <Modal title={tr('표 만들기')} close={close} ok={size !== null} submit={submit}>
       <fieldset><legend>{tr('표 크기')}</legend>
         <label>{tr('본문 행:')}<TextNumberField width={220} label={tr('본문 행')} text={body} onText={setBody} format={formatInteger} parse={parseInteger} min={1} max={MAX_BODY_ROWS} step={1} decimals={0} /></label>
         <label>{tr('열:')}<TextNumberField width={220} label={tr('열')} text={cols} onText={setCols} format={formatInteger} parse={parseInteger} min={1} max={200} step={1} decimals={0} /></label>
@@ -203,8 +226,9 @@ export function InsertDialog({ sel, what, edit, close }: { sel: TableSelection; 
   const k = count(n, 1, what === 'rows' ? 1000 : 200);
   const rows = what === 'rows';
   const submit = () => {
+    if (k === null) return;
     const at = rows ? (before ? sel.from[1] : sel.to[1]) : (before ? sel.from[0] : sel.to[0]);
-    edit(rows ? tr('행 삽입') : tr('열 삽입'), [{ op: rows ? 'insertRows' : 'insertColumns', table: sel.table, at, count: k!, before }]);
+    edit(rows ? tr('행 삽입') : tr('열 삽입'), [{ op: rows ? 'insertRows' : 'insertColumns', table: sel.table, at, count: k, before }]);
   };
   return (
     <Modal title={rows ? tr('행 삽입') : tr('열 삽입')} close={close} ok={k !== null} submit={submit}>
@@ -228,7 +252,7 @@ export function GoToRowDialog({ sel, go, close }: { sel: TableSelection; go: (ro
   const first = part === 'header' ? 0 : part === 'body' ? header : header + body;
   const name = { header: tr('머리글'), body: tr('본문'), footer: tr('바닥글') };
   return (
-    <Modal title={tr('행으로 이동')} close={close} ok={k !== null && n > 0} submit={() => go(first + k! - 1)}>
+    <Modal title={tr('행으로 이동')} close={close} ok={k !== null && n > 0} submit={() => { if (k !== null) go(first + k - 1); }}>
       <fieldset><legend>{tr('행')}</legend>
         {parts.length > 1 && <label>{tr('영역:')}<select aria-label={tr('영역')} value={part} onChange={(e) => { setPart(e.target.value as typeof part); setRow('1'); }}>
           {parts.map(([p]) => <option key={p} value={p}>{name[p]}</option>)}</select></label>}
@@ -256,22 +280,24 @@ export function TableOptionsDialog({ sel, info, start, edit, close }: { sel: Tab
   const body0 = i.rows.length - i.header - i.footer, cols0 = i.columns.length;
   const [body, setBody] = useState(String(body0)), [cols, setCols] = useState(String(cols0)), [head, setHead] = useState(String(i.header));
   const [foot, setFoot] = useState(String(i.footer));
-  const b = count(body, 1, MAX_BODY_ROWS), c = count(cols, 1, 200), h = count(head, 0, 25), f = count(foot, 0, 25);
+  const size = tableSize(body, cols, head, foot);
   const submit = () => {
+    if (!size) return;
+    const { rows, columns, header, footer } = size;
     const out: EditCommand[] = [];
     const lastBody = i.header + body0 - 1;
-    if (b! > body0) out.push({ op: 'insertRows', table: sel.table, at: lastBody, count: b! - body0, before: false });
-    if (b! < body0) out.push({ op: 'deleteRows', table: sel.table, at: i.header + b!, count: body0 - b! });
-    if (c! > cols0) out.push({ op: 'insertColumns', table: sel.table, at: cols0 - 1, count: c! - cols0, before: false });
-    if (c! < cols0) out.push({ op: 'deleteColumns', table: sel.table, at: c!, count: cols0 - c! });
-    if (h! !== i.header) out.push({ op: 'setHeaderRows', table: sel.table, header: h! });
-    if (f! !== i.footer) out.push({ op: 'setFooterRows', table: sel.table, footer: f! });
+    if (rows > body0) out.push({ op: 'insertRows', table: sel.table, at: lastBody, count: rows - body0, before: false });
+    if (rows < body0) out.push({ op: 'deleteRows', table: sel.table, at: i.header + rows, count: body0 - rows });
+    if (columns > cols0) out.push({ op: 'insertColumns', table: sel.table, at: cols0 - 1, count: columns - cols0, before: false });
+    if (columns < cols0) out.push({ op: 'deleteColumns', table: sel.table, at: columns, count: cols0 - columns });
+    if (header !== i.header) out.push({ op: 'setHeaderRows', table: sel.table, header });
+    if (footer !== i.footer) out.push({ op: 'setFooterRows', table: sel.table, footer });
     if (Object.keys(changed).length) out.push({ op: 'setTableOptions', table: sel.table, options: changed });
     if (out.length) edit(tr('표 옵션'), out);
   };
   const labels: Record<TableTab, string> = { setup: tr('표 설정'), rowStrokes: tr('행 획'), columnStrokes: tr('열 획'), fills: tr('칠') };
   return (
-    <Modal title={tr('표 옵션')} close={close} ok={b !== null && c !== null && h !== null && f !== null && patternsOk} submit={submit} className={tab === 'setup' ? 'cell-options' : 'cell-options pattern-options'}>
+    <Modal title={tr('표 옵션')} close={close} ok={size !== null && patternsOk} submit={submit} className={tab === 'setup' ? 'cell-options' : 'cell-options pattern-options'}>
       <div className="tabs" role="tablist">
         {(['setup', ...(i.options ? tabs : [])] as TableTab[]).map((k) => <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{labels[k]}</button>)}
       </div>

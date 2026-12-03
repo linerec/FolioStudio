@@ -11,13 +11,17 @@
 use crate::error::{DbError, Kind, Result};
 use crate::model::Secret;
 use serde::Serialize;
+use std::collections::BTreeMap;
+use std::sync::{Mutex, MutexGuard, OnceLock};
 
 const SERVICE: &str = "FolioStudio.db";
 /// The self test's entries live under this service: no connection's password can be touched by it.
 const SELF_TEST_SERVICE: &str = "FolioStudio.db.selftest";
 
-fn memory() -> Option<&'static std::sync::Mutex<std::collections::BTreeMap<String, String>>> {
-    static STORE: std::sync::OnceLock<std::sync::Mutex<std::collections::BTreeMap<String, String>>> = std::sync::OnceLock::new();
+type MemoryPasswords = BTreeMap<String, String>;
+
+fn memory() -> Option<&'static Mutex<MemoryPasswords>> {
+    static STORE: OnceLock<Mutex<MemoryPasswords>> = OnceLock::new();
     (std::env::var("FOLIO_TEST_CREDENTIALS").as_deref() == Ok("memory")).then(|| STORE.get_or_init(Default::default))
 }
 
@@ -65,7 +69,7 @@ fn platform_store() -> StoreInfo {
     no("androidNoStore", "Android keeps no passwords for Folio yet (the Android Keystore needs the app's Java side): a password is kept for this session only")
 }
 #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux", target_os = "ios", target_os = "android")))]
-fn platform_store() -> StoreInfo { no("platformNoStore", "this platform keeps no passwords: a password is kept for this session only") }
+fn platform_store() -> StoreInfo { no("platformNoStore", NO_STORE_MESSAGE) }
 
 /// This device's credential store (`dbCapabilities`).
 pub fn store_info() -> StoreInfo {
@@ -77,29 +81,41 @@ pub fn store_info() -> StoreInfo {
 /// `FOLIO_TEST_CREDENTIALS=none`: this process acts as a device without a credential store.
 fn no_store() -> bool { std::env::var("FOLIO_TEST_CREDENTIALS").as_deref() == Ok("none") }
 
+const NO_STORE_MESSAGE: &str = "this platform keeps no passwords: a password is kept for this session only";
 const NO_STORE: StoreInfo = StoreInfo { available: false, kind: "none", reason: Some("platformNoStore"),
-    message: Some("this platform keeps no passwords: a password is kept for this session only") };
+    message: Some(NO_STORE_MESSAGE) };
 
 /// Whether this platform can keep passwords.
 pub fn available() -> bool { store_info().available }
 
-/// The test store of this process (`FOLIO_TEST_CREDENTIALS=memory`), unless `os` asks for the real one.
-fn test_store(os: bool) -> Option<&'static std::sync::Mutex<std::collections::BTreeMap<String, String>>> { if os { None } else { memory() } }
+/// A poisoned test store reports the same operation-specific failure as the OS store.
+fn lock_test_store(os: bool, operation: &str) -> Result<Option<MutexGuard<'static, MemoryPasswords>>> {
+    if os { return Ok(None); }
+    memory().map(|store| store.lock().map_err(|_| failed(operation))).transpose()
+}
 
 fn save_in(os: bool, service: &str, name: &str, secret: &Secret) -> Result<()> {
-    if let Some(m) = test_store(os) { m.lock().map_err(|_| failed("keep"))?.insert(format!("{service}/{name}"), secret.expose().into()); return Ok(()); }
-    if !os && no_store() { return Err(DbError::unsupported(NO_STORE.message.unwrap_or_default())); }
+    if let Some(mut passwords) = lock_test_store(os, "keep")? {
+        passwords.insert(format!("{service}/{name}"), secret.expose().into());
+        return Ok(());
+    }
+    if !os && no_store() { return Err(DbError::unsupported(NO_STORE_MESSAGE)); }
     os::save(service, name, secret)
 }
 
 fn load_in(os: bool, service: &str, name: &str) -> Result<Option<Secret>> {
-    if let Some(m) = test_store(os) { return Ok(m.lock().map_err(|_| failed("read"))?.get(&format!("{service}/{name}")).map(Secret::new)); }
+    if let Some(passwords) = lock_test_store(os, "read")? {
+        return Ok(passwords.get(&format!("{service}/{name}")).map(Secret::new));
+    }
     if !os && no_store() { return Ok(None); }
     os::load(service, name)
 }
 
 fn remove_in(os: bool, service: &str, name: &str) -> Result<()> {
-    if let Some(m) = test_store(os) { m.lock().map_err(|_| failed("remove"))?.remove(&format!("{service}/{name}")); return Ok(()); }
+    if let Some(mut passwords) = lock_test_store(os, "remove")? {
+        passwords.remove(&format!("{service}/{name}"));
+        return Ok(());
+    }
     if !os && no_store() { return Ok(()); }
     os::remove(service, name)
 }
@@ -172,8 +188,9 @@ fn self_test_on(os: bool) -> SelfTest {
 // memory only: never the disk, the settings, a log, a reply, the undo history or the project. Quitting the engine forgets them
 // (`dbLockConnection` earlier); each `Secret` overwrites its memory when it is dropped.
 
-fn sessions() -> std::sync::MutexGuard<'static, std::collections::BTreeMap<String, Secret>> {
-    static STORE: std::sync::OnceLock<std::sync::Mutex<std::collections::BTreeMap<String, Secret>>> = std::sync::OnceLock::new();
+/// Session commands can still read and clear existing entries after a panic.
+fn sessions() -> MutexGuard<'static, BTreeMap<String, Secret>> {
+    static STORE: OnceLock<Mutex<BTreeMap<String, Secret>>> = OnceLock::new();
     STORE.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
@@ -339,106 +356,14 @@ mod os {
 }
 
 #[cfg(all(test, target_os = "windows"))]
-mod tests {
-    #[test]
-    fn windows_credential_manager_keeps_and_forgets() {
-        let name = format!("folio-test-{}", std::process::id());
-        let secret = crate::Secret::new("p@ss 비밀 \"x\"");
-        super::os::save(super::SELF_TEST_SERVICE, &name, &secret).unwrap();
-        assert_eq!(super::os::load(super::SELF_TEST_SERVICE, &name).unwrap(), Some(secret));
-        super::os::remove(super::SELF_TEST_SERVICE, &name).unwrap();
-        assert_eq!(super::os::load(super::SELF_TEST_SERVICE, &name).unwrap(), None);
-        super::os::remove(super::SELF_TEST_SERVICE, &name).unwrap();
-    }
+mod tests;
 
-    #[test]
-    fn the_self_test_passes_with_the_windows_credential_manager() {
-        let r = super::self_test_on(true);
-        assert!(r.ok, "{r:?}");
-        assert_eq!(r.store.kind, "windowsCredentialManager");
-        assert_eq!(r.steps.iter().map(|s| s.step).collect::<Vec<_>>(), ["save", "read", "remove", "gone"]);
-    }
-}
-
-/// The real store of a Mac or a Linux desktop (Secret Service): run with `FOLIO_TEST_OS_CREDENTIALS=1` where one is unlocked
-/// (artifacts/dbplatform-c1-20261023/wsl-secret-service/run.sh starts a D-Bus session and an unlocked gnome-keyring in WSL).
+/// The real store of a Mac or Linux desktop: set `FOLIO_TEST_OS_CREDENTIALS=1` with an unlocked store.
 #[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
-mod os_tests {
-    fn wanted() -> bool {
-        let yes = std::env::var("FOLIO_TEST_OS_CREDENTIALS").as_deref() == Ok("1");
-        if !yes { eprintln!("skipped: FOLIO_TEST_OS_CREDENTIALS=1 runs the real credential store test"); }
-        yes
-    }
-
-    #[test]
-    fn the_os_store_keeps_reads_and_forgets() {
-        if !wanted() { return; }
-        let name = format!("folio-test-{}", std::process::id());
-        let secret = crate::Secret::new("p@ss 비밀 \"x\" \\ $HOME");
-        assert_eq!(super::os::load(super::SELF_TEST_SERVICE, &name).unwrap(), None, "nothing before");
-        super::os::save(super::SELF_TEST_SERVICE, &name, &secret).unwrap();
-        assert_eq!(super::os::load(super::SELF_TEST_SERVICE, &name).unwrap(), Some(secret.clone()));
-        let other = crate::Secret::new("second value");
-        super::os::save(super::SELF_TEST_SERVICE, &name, &other).unwrap();
-        assert_eq!(super::os::load(super::SELF_TEST_SERVICE, &name).unwrap(), Some(other), "saving again replaces");
-        super::os::remove(super::SELF_TEST_SERVICE, &name).unwrap();
-        assert_eq!(super::os::load(super::SELF_TEST_SERVICE, &name).unwrap(), None);
-        super::os::remove(super::SELF_TEST_SERVICE, &name).unwrap();
-    }
-
-    #[test]
-    fn the_self_test_passes_with_the_os_store() {
-        if !wanted() { return; }
-        let r = super::self_test_on(true);
-        eprintln!("self test: {}", serde_json::to_string(&r).unwrap());
-        assert!(r.ok, "{r:?}");
-        assert!(matches!(r.store.kind, "secretService" | "macosKeychain"), "{r:?}");
-    }
-}
+mod os_tests;
 
 #[cfg(test)]
-mod session_tests {
-    use super::*;
+mod session_tests;
 
-    #[test]
-    fn a_session_password_is_found_first_and_forgotten_on_request() {
-        // SAFETY: only this module's tests read this process variable, and each uses its own connection name
-        unsafe { std::env::set_var("FOLIO_TEST_CREDENTIALS", "memory") };
-        let name = "session-test-잡지";
-        assert!(!session_unlocked(name) && resolve(name).is_none());
-        save(name, &Secret::new("from-the-store")).unwrap();
-        assert_eq!(resolve(name).unwrap().expose(), "from-the-store");
-        session_set(name, Secret::new("from-the-session"));
-        assert!(session_unlocked(name));
-        assert_eq!(resolve(name).unwrap().expose(), "from-the-session", "the session wins over the store");
-        session_clear(name);
-        assert!(!session_unlocked(name));
-        assert_eq!(resolve(name).unwrap().expose(), "from-the-store", "then the store");
-        remove(name).unwrap();
-        assert!(resolve(name).is_none());
-        session_clear(name);
-    }
-
-    #[test]
-    fn the_self_test_keeps_reads_and_removes_a_throwaway_entry_only() {
-        // SAFETY: as above
-        unsafe { std::env::set_var("FOLIO_TEST_CREDENTIALS", "memory") };
-        save("잡지DB-selftest-neighbour", &Secret::new("kept")).unwrap();
-        let r = self_test();
-        assert!(r.ok, "{r:?}");
-        assert_eq!((r.store.kind, r.store.available), ("memory", true));
-        assert_eq!(r.steps.iter().map(|s| (s.step, s.ok)).collect::<Vec<_>>(), [("save", true), ("read", true), ("remove", true), ("gone", true)]);
-        let json = serde_json::to_string(&r).unwrap();
-        assert!(!json.contains("folio self test"), "the throwaway value is not returned: {json}");
-        assert_eq!(load("잡지DB-selftest-neighbour").unwrap().unwrap().expose(), "kept", "a connection's password is not touched");
-        assert!(memory().unwrap().lock().unwrap().keys().all(|k| !k.starts_with(SELF_TEST_SERVICE)), "nothing is left behind");
-        remove("잡지DB-selftest-neighbour").unwrap();
-    }
-
-    #[test]
-    fn a_secret_never_prints() {
-        let s = Secret::new("hunter2-비밀");
-        assert!(!format!("{s:?}").contains("hunter2"));
-        assert_eq!(s.clone(), s);
-    }
-}
+#[cfg(all(test, any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+mod store_tests;

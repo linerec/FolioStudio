@@ -2,18 +2,8 @@
 // The shared number field's pure logic (ui/controls/numberfield.logic.ts) and the window's preview session queue
 // (ui/controls/previewsession.ts).
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
-const ts = require('typescript');
-
-function load(file) {
-  const source = fs.readFileSync(path.join(__dirname, '../renderer/src/ui/controls', file), 'utf8');
-  const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-  const m = { exports: {} };
-  vm.runInNewContext(js, { exports: m.exports, module: m, Promise, Math, Number, String, Object, Array });
-  return m.exports;
-}
+const loadRendererTs = require('./load-renderer-ts.cjs');
+const load = file => loadRendererTs('ui/controls/' + file);
 const L = load('numberfield.logic.ts');
 const spec = { min: 0, max: 1000, step: 1, decimals: 3, suffix: ' pt' };
 
@@ -24,6 +14,16 @@ assert.equal(L.formatNumber(null, spec), '');
 assert.equal(L.formatNumber(-0.0001, spec), '0 pt');
 assert.equal(L.formatNumber(1 / 3, spec), '0.333 pt');
 assert.equal(L.formatNumber(50, { decimals: 1, suffix: '%' }), '50%');
+
+// Match rounding at both call sites, including halves on either side of zero.
+const { trim, formatLength } = loadRendererTs('inspect.ts');
+for (const [value, digits, expected] of [[1.25, 1, '1.3'], [-1.25, 1, '-1.2'], [-0.001, 2, '0']]) {
+  assert.equal(trim(value, digits), expected);
+  assert.equal(L.formatNumber(value, { decimals: digits, suffix: ' pt' }), expected + ' pt');
+}
+assert.equal(formatLength(11.9996, 'Picas'), '1p0');
+assert.equal(formatLength(-18, 'Picas'), '-1p6');
+assert.equal(formatLength(36, 'Inches'), '0.5 in');
 
 // typing: the suffix is optional, a comma is a decimal point, out of range or not a number is refused
 assert.equal(L.parseNumber('8 pt', spec), 8);

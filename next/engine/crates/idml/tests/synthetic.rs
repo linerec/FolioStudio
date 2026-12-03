@@ -173,6 +173,33 @@ const STORY: &str = "<idPkg:Story xmlns:idPkg=\"p\"><Story Self=\"st\">
 
 const STORY2: &str = r#"<idPkg:Story xmlns:idPkg="p"><Story Self="st2"></Story></idPkg:Story>"#;
 
+#[test]
+fn opening_for_edit_preserves_unknown_parts_and_reads_the_base_from_editable_parts() {
+    let dir = TempDir::new("editable-parts");
+    let archive = dir.0.join("original.idml");
+    let edit_path = dir.0.join("working.idml");
+    let unknown = "<Custom attr='keep'>  unchanged  </Custom>";
+    let data = folio_idml::ReaderData::default();
+
+    for story_path in ["Stories/main.xml", "folio/private.xml"] {
+        let designmap = format!(r#"<Document><Story src="{story_path}"/></Document>"#);
+        zip(&archive, &[("designmap.xml", &designmap), (story_path, STORY2), ("XML/Custom.xml", unknown)]);
+        let read = folio_idml::read_editable_package(&archive, &edit_path, &data, true).unwrap();
+        assert!(read.document.stories.contains_key("st2"));
+        assert_eq!(read.document.source.bytes, archive.metadata().unwrap().len());
+        assert_eq!(read.parts, folio_idml::read_editor_parts(&archive).unwrap());
+        assert_eq!(read.parts["XML/Custom.xml"], unknown);
+        assert!(!read.parts.contains_key("folio/private.xml"));
+
+        let base = read.base.unwrap();
+        let full = folio_idml::read_parts(&read.parts, &edit_path, &data).unwrap();
+        assert_eq!(format!("{:?}", base.doc()), format!("{full:?}"));
+        assert_eq!(base.doc().stories.contains_key("st2"), story_path == "Stories/main.xml");
+        assert_eq!(base.doc().source.path, std::path::absolute(&edit_path).unwrap().to_string_lossy());
+        assert_eq!(base.doc().source.bytes, read.parts.values().map(|s| s.len() as u64).sum::<u64>());
+    }
+}
+
 fn package(dir: &TempDir) -> (PathBuf, PathBuf) {
     let idml = dir.0.join("doc.idml");
     let spread = spread();

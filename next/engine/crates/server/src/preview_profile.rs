@@ -62,8 +62,9 @@ static ACTIVE: LazyLock<Selection> = LazyLock::new(|| {
     }
 });
 
-pub fn reuse_pdf_image_rows() -> bool {
-    ACTIVE.plan.pdf_reuse_image_rows
+pub fn apply_pdf_acceleration(options: &mut folio_pdf::ExportOptions) {
+    options.reuse_image_rows = ACTIVE.plan.pdf_reuse_image_rows;
+    options.reuse_inline_items = ACTIVE.plan.pdf_reuse_inline_items;
 }
 
 pub fn workers() -> usize {

@@ -20,7 +20,7 @@ use crate::Severity;
 use folio_links::{ColorSpace as LinkSpace, How, LinkEntry, LinkStatus};
 use folio_model::{Graphic, ItemKind};
 use serde_json::{Value, json};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 
 impl Ctx<'_> {
     pub(super) fn graphic_of<'a>(p: &'a Placed<'_>) -> Option<&'a Graphic> {
@@ -32,7 +32,6 @@ impl Ctx<'_> {
     }
 
     pub(super) fn check_links_and_images(&mut self) {
-        let by_owner: HashMap<&str, &LinkEntry> = self.links.links.iter().map(|e| (e.owner.as_str(), e)).collect();
         let mut seen_media = BTreeSet::new();
         for i in 0..self.g.items.len() {
             let p = &self.g.items[i];
@@ -44,15 +43,14 @@ impl Ctx<'_> {
             let frame_id = p.item.id.clone();
             // movies / sounds: the media file itself
             if let Some(ml) = &p.item.print.media_link
-                && let Some(e) = by_owner.get(p.item.id.as_str())
+                && let Some(e) = self.links_by_owner.get(p.item.id.as_str()).copied()
                 && seen_media.insert(p.item.id.clone())
             {
-                let e: &LinkEntry = e;
                 self.link_findings(e, page, &frame_id, &master, &ml.uri.clone());
             }
             let Some(gr) = Self::graphic_of(p) else { continue };
             let page = self.graphic_page(p, gr);
-            let entry = by_owner.get(gr.id.as_str()).copied();
+            let entry = self.links_by_owner.get(gr.id.as_str()).copied();
             if let Some(e) = entry {
                 let uri = e.recorded.uri.clone();
                 self.link_findings(e, page, &frame_id, &master, &uri);
@@ -278,14 +276,13 @@ impl Ctx<'_> {
     }
 
     pub(super) fn check_placed_fonts(&mut self) {
-        let by_owner: HashMap<&str, &LinkEntry> = self.links.links.iter().map(|e| (e.owner.as_str(), e)).collect();
         for i in 0..self.g.items.len() {
             let p = &self.g.items[i];
             if !self.checked(p) {
                 continue;
             }
             let Some(gr) = Self::graphic_of(p) else { continue };
-            let Some(e) = by_owner.get(gr.id.as_str()) else { continue };
+            let Some(e) = self.links_by_owner.get(gr.id.as_str()).copied() else { continue };
             let Some(Ok(info)) = &e.info else { continue };
             let missing: Vec<&str> = info.fonts.iter().filter(|f| !f.embedded).map(|f| f.name.as_str()).collect();
             if missing.is_empty() {

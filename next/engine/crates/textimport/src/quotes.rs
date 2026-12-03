@@ -1,5 +1,5 @@
 //! Typographer’s quotes in imported text, including formatted stories and inline content.
-use crate::{Inline, Paragraph};
+use crate::{Inline, Paragraph, Run};
 
 pub(super) fn story(paragraphs: &mut [Paragraph]) {
     paragraph_text(paragraphs);
@@ -12,10 +12,7 @@ pub(super) fn story(paragraphs: &mut [Paragraph]) {
             }
             Some(Inline::Footnote(note) | Inline::Endnote(note)) => {
                 *note = text(note);
-                // Formatted note runs each start their own quote context.
-                for part in &mut run.note {
-                    part.text = text(&part.text);
-                }
+                run_text(&mut run.note);
             }
             Some(Inline::Picture(_)) | None => {}
         }
@@ -24,11 +21,15 @@ pub(super) fn story(paragraphs: &mut [Paragraph]) {
 
 fn paragraph_text(paragraphs: &mut [Paragraph]) {
     for paragraph in paragraphs {
-        // A paragraph starts after a return. Formatting changes keep the previous input character.
-        let mut previous = None;
-        for run in &mut paragraph.runs {
-            run.text = convert(&run.text, &mut previous);
-        }
+        run_text(&mut paragraph.runs);
+    }
+}
+
+/// Formatting changes within a paragraph or note keep the preceding input character.
+fn run_text(runs: &mut [Run]) {
+    let mut previous = None;
+    for run in runs {
+        run.text = convert(&run.text, &mut previous);
     }
 }
 

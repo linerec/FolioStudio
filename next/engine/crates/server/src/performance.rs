@@ -16,6 +16,7 @@ pub struct Plan {
     pub profile: &'static str,
     pub render_workers: usize,
     pub pdf_reuse_image_rows: bool,
+    pub pdf_reuse_inline_items: bool,
     pub budget_mb: Option<u64>,
     pub reason: &'static str,
 }
@@ -34,6 +35,7 @@ pub fn select(hw: &Hardware, opts: &Options, auto_validated: bool) -> Plan {
             profile: "legacy",
             render_workers: legacy,
             pdf_reuse_image_rows: !opts.accel_off,
+            pdf_reuse_inline_items: !opts.accel_off,
             budget_mb: None,
             reason: if opts.accel_off {
                 "accel-off"
@@ -71,6 +73,7 @@ pub fn select(hw: &Hardware, opts: &Options, auto_validated: bool) -> Plan {
         profile,
         render_workers,
         pdf_reuse_image_rows: true,
+        pdf_reuse_inline_items: true,
         budget_mb: Some(budget),
         reason,
     }
@@ -113,7 +116,9 @@ mod tests {
         };
         assert_eq!(select(&hw, &opts, true).render_workers, 4);
         assert!(!select(&hw, &opts, true).pdf_reuse_image_rows);
+        assert!(!select(&hw, &opts, true).pdf_reuse_inline_items);
         assert!(select(&hw, &Options::default(), true).pdf_reuse_image_rows);
+        assert!(select(&hw, &Options::default(), true).pdf_reuse_inline_items);
         assert_eq!(select(&pc(), &Options::default(), false).profile, "legacy");
         let low = Options {
             profile: "low".into(),

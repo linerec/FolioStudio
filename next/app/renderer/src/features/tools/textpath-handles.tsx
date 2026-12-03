@@ -3,7 +3,10 @@
 // 1 px edge on the line's outer side at its middle (the text port: behind the start line, ahead of the end line), and a 12 px tick above the path at the middle
 // between the brackets. Pixel sizes do not change with the zoom.
 import type { ItemInfo } from '../../inspect';
-import { PORT, TICK, placeBracket, type BracketView } from './useTextPathBrackets';
+import { placeBracket, type BracketView } from './textpath-brackets';
+
+const PORT = 11;
+const TICK = 12;
 
 export function BracketMarks({ it, view, s, color }: { it: ItemInfo; view: BracketView; s: number; color: string }) {
   const h = view.handles;

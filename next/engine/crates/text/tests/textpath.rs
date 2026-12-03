@@ -72,15 +72,23 @@ fn curve_alignment_matches_measured_baseline_offsets() {
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../oracle/fixtures/typepath-c3.idml");
     let original = folio_idml::read_package(&fixture, None).unwrap();
     let fonts = FontStore::from_dirs(&FontStore::system_dirs());
-    if !fonts.resolve("Arial", "Regular", &original.font_table).exact { return; }
+    let arial = fonts.resolve("Arial", "Regular", &original.font_table);
+    if !arial.exact { return; }
+    // The measured 24 pt face gave +24.94921875 and -7.79296875. Apply the same
+    // alignment rule to the head box in the actual font file, including older Mac faces.
+    let (top, bottom) = fonts.with_face(arial.font, |face| {
+        let bounds = face.global_bounding_box();
+        let scale = 24.0 / f64::from(face.units_per_em());
+        (f64::from(bounds.y_max) * scale, f64::from(bounds.y_min) * scale)
+    }).unwrap();
     let item = original.spreads.iter().flat_map(|s| &s.items).find(|i| i.text_path.is_some()).unwrap();
     let id = item.id.clone();
     let baseline = layout_document(&original, &fonts);
     let base = &baseline.frames[&id].lines[0].glyphs[0];
     for (alignment, offset) in [
-        (PathTextAlignment::Ascender, 24.94921875),
-        (PathTextAlignment::Descender, -7.79296875),
-        (PathTextAlignment::Center, 8.578125),
+        (PathTextAlignment::Ascender, top),
+        (PathTextAlignment::Descender, bottom),
+        (PathTextAlignment::Center, (top + bottom) / 2.0),
     ] {
         let mut doc = original.clone();
         let item = doc.spreads.iter_mut().flat_map(|s| &mut s.items).find(|i| i.id == id).unwrap();

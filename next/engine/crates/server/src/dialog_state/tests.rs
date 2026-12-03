@@ -1236,6 +1236,8 @@ fn keyboard_shortcuts_take_a_normalized_key_refuse_a_conflict_and_save_the_users
     assert_eq!(shortcuts::normalized("Ctrl+Alt+Shift+f10").as_deref(), Some("Ctrl+Alt+Shift+F10"));
     assert_eq!(shortcuts::normalized("Ctrl++").as_deref(), Some("Ctrl++"));
     for bad in ["D", "Shift+D", "Ctrl+Escape", "Ctrl+Space", "Meta+D", "Ctrl+Nope"] { assert_eq!(shortcuts::normalized(bad), None, "{bad}"); }
+    // the dialog shows keys as the menus of this system do: words on Windows, symbols on a Mac
+    let shown = |words: &str, symbols: &str| json!(if cfg!(target_os = "macos") { symbols } else { words });
     let def = definition("shortcuts").ok().unwrap();
     assert_eq!(checked(&field(&def, "shortcutKey").ok().unwrap(), &json!("D"), &json!({})).err().unwrap().reason, "notShortcut");
     // three commands: Open has Ctrl+O; a contextual key (fallThrough) has Alt+Right and gives it up to a user's key
@@ -1247,9 +1249,9 @@ fn keyboard_shortcuts_take_a_normalized_key_refuse_a_conflict_and_save_the_users
     let mut values = json!({"commands": commands, "shortcuts": {}, "shortcutSearch": "", "shortcutCommand": "edit.preferences", "shortcutKey": "", "listAction": ""});
     let mut choices = json!({});
     shortcuts::linked(&mut values, &mut choices, "").ok().unwrap();
-    assert_eq!((values["currentKeys"].clone(), values["hasKeys"].clone(), values["shortcutCommandLabel"].clone()), (json!("Ctrl+K"), json!(true), json!("Preferences")));
+    assert_eq!((values["currentKeys"].clone(), values["hasKeys"].clone(), values["shortcutCommandLabel"].clone()), (shown("Ctrl+K", "⌘K"), json!(true), json!("Preferences")));
     assert_eq!(choices["shortcutCommands"].as_array().unwrap().iter().map(|r| r["value"].clone()).collect::<Vec<_>>(), vec![json!("file.open"), json!("text.key.kernRight"), json!("edit.preferences")]);
-    assert_eq!(choices["shortcutCommands"][0]["label"], json!("Open · Ctrl+O"));
+    assert_eq!(choices["shortcutCommands"][0]["label"], shown("Open · Ctrl+O", "Open · ⌘O"));
     // Ctrl+O is Open's: a conflict, and Assign is refused
     values["shortcutKey"] = json!("Ctrl+O");
     shortcuts::linked(&mut values, &mut choices, "shortcutKey").ok().unwrap();
@@ -1262,7 +1264,7 @@ fn keyboard_shortcuts_take_a_normalized_key_refuse_a_conflict_and_save_the_users
     assert_eq!(values["hasConflict"], json!(false));
     values["listAction"] = json!("assign");
     shortcuts::linked(&mut values, &mut choices, "listAction").ok().unwrap();
-    assert_eq!((values["shortcuts"].clone(), values["shortcutKey"].clone(), values["currentKeys"].clone()), (json!({"edit.preferences":["Ctrl+K","Alt+Right"]}), json!(""), json!("Ctrl+K, Alt+Right")));
+    assert_eq!((values["shortcuts"].clone(), values["shortcutKey"].clone(), values["currentKeys"].clone()), (json!({"edit.preferences":["Ctrl+K","Alt+Right"]}), json!(""), shown("Ctrl+K, Alt+Right", "⌘K, ⌥Right")));
     assert_eq!(choices["shortcutCommands"][1]["label"], json!("Kern right"));
     // the search narrows the list (the command chosen stays); Remove leaves no key, Reset the defaults again
     values["shortcutSearch"] = json!("OPEN");
@@ -1273,7 +1275,7 @@ fn keyboard_shortcuts_take_a_normalized_key_refuse_a_conflict_and_save_the_users
     assert_eq!((values["shortcuts"]["edit.preferences"].clone(), values["hasKeys"].clone()), (json!([]), json!(false)));
     values["listAction"] = json!("reset");
     shortcuts::linked(&mut values, &mut choices, "listAction").ok().unwrap();
-    assert_eq!((values["shortcuts"].clone(), values["currentKeys"].clone()), (json!({}), json!("Ctrl+K")));
+    assert_eq!((values["shortcuts"].clone(), values["currentKeys"].clone()), (json!({}), shown("Ctrl+K", "⌘K")));
     // choosing another command clears the key; OK saves the user's shortcuts as the screen saved them
     values["shortcutKey"] = json!("Ctrl+Alt+F12"); values["shortcutCommand"] = json!("file.open");
     shortcuts::linked(&mut values, &mut choices, "shortcutCommand").ok().unwrap();
@@ -1281,6 +1283,27 @@ fn keyboard_shortcuts_take_a_normalized_key_refuse_a_conflict_and_save_the_users
     values["shortcuts"] = json!({"file.open":["Ctrl+Alt+F12"]});
     let state = json!({"dialog":"shortcuts","values":values,"initial":{},"drafts":{},"ids":[],"choices":choices});
     assert_eq!(apply(&def, &state, "ok").ok().unwrap().0, vec![json!({"cmd":"userSettings","patch":{"shortcuts":{"file.open":["Ctrl+Alt+F12"]}}})]);
+}
+
+#[test]
+fn keyboard_shortcuts_report_an_explicit_assignment_even_for_a_contextual_command() {
+    let commands = json!([
+        {"id":"kern","label":"Kerning","keys":["Alt+Right"],"fallThrough":true,"listed":true},
+        {"id":"prefs","label":"Preferences","keys":[],"listed":true},
+        {"id":"other","label":"Other","keys":[],"listed":true}
+    ]);
+    for (owner, label) in [("prefs", "Preferences"), ("kern", "Kerning")] {
+        let custom = json!({(owner): ["Alt+Right"]});
+        let mut values = json!({"commands": commands, "shortcuts": custom,
+            "shortcutCommand": "other", "shortcutKey": "Alt+Right"});
+        let mut choices = json!({});
+        shortcuts::linked(&mut values, &mut choices, "shortcutKey").ok().unwrap();
+        assert_eq!(values["hasConflict"], true);
+        assert_eq!(values["conflictWith"], label);
+        values["listAction"] = json!("assign");
+        assert_eq!(shortcuts::linked(&mut values, &mut choices, "listAction").err().unwrap().reason, "conflict");
+        assert_eq!(values["shortcuts"], custom);
+    }
 }
 
 #[test]

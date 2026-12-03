@@ -6,8 +6,8 @@ use folio_text::{FontStore, layout_document};
 use serde_json::{Value, json};
 use std::path::Path;
 
-#[path = "../../../test_support.rs"]
-mod test_support;
+#[path = "support/measured_font.rs"]
+mod measured_font;
 
 fn list(v: &Value) -> &[Value] {
     v.as_array().unwrap()
@@ -184,6 +184,14 @@ fn layout_error(expected: &Value, actual: &Value) -> (f64, f64) {
     (position, axes)
 }
 
+/// pdf-align moves each baseline origin along that glyph's measured Y axis.
+fn shift_center_origins(samples: &mut Value, delta: f64) {
+    for glyph in samples.as_array_mut().unwrap() {
+        glyph[0] = json!(number(&glyph[0]) + delta * number(&glyph[4]));
+        glyph[1] = json!(number(&glyph[1]) + delta * number(&glyph[5]));
+    }
+}
+
 fn aligned_brackets(input: &Value) -> Value {
     // R6
     let xml = format!(
@@ -210,24 +218,31 @@ fn aligned_brackets(input: &Value) -> Value {
 #[cfg_attr(not(has_reference_vectors), ignore = "optional reference vectors are missing")]
 #[test]
 fn public_path_queries_and_glyphs_match_vectors() {
+    // pdf-align includes glyph origins measured with the reference Arial. Keep the PDF tolerance for that face.
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..");
     let fixture = root.join("next/oracle/fixtures/typepath-c3.idml");
-    let fonts = FontStore::from_dirs(&FontStore::system_dirs());
+    let fonts = measured_font::system_fonts();
     let doc = folio_idml::read_package(&fixture, None).unwrap();
-    let has_layout_font = fonts.resolve("Arial", "Regular", &doc.font_table).exact;
-    if !has_layout_font {
-        test_support::skip("12 text-path glyph vectors require Arial Regular");
-    }
+    let arial = measured_font::regular(&fonts, &doc.font_table, "Arial", "Version 7.07");
     let mut failures = Vec::new();
     let (mut count, mut matched) = (0, 0);
     for file in ["edges", "brackets", "offset", "layout"] {
-        if file == "layout" && !has_layout_font {
+        if file == "layout" && arial.is_none() {
             continue;
         }
         let bytes = std::fs::read(root.join(format!("cleanroom/vectors/A3/{file}.json"))).unwrap();
         let cases: Vec<Value> = serde_json::from_slice(&bytes).unwrap();
-        for case in cases {
+        for mut case in cases {
             count += 1;
+            if case["id"] == "pdf-align" && let Some((font, false)) = arial {
+                // The reference 24 pt Arial's center offset was 8.578125 pt (A3, R10).
+                let center = fonts.with_face(font, |face| {
+                    let bounds = face.global_bounding_box();
+                    let middle = (f64::from(bounds.y_max) + f64::from(bounds.y_min)) / 2.0;
+                    24.0 * middle / f64::from(face.units_per_em())
+                }).unwrap();
+                shift_center_origins(&mut case["expected"], center - 8.578125);
+            }
             let input = &case["input"];
             let kind = case["kind"].as_str().unwrap();
             let actual = match kind {
@@ -252,7 +267,7 @@ fn public_path_queries_and_glyphs_match_vectors() {
             }
         }
     }
-    let (expected_count, min_matched) = if has_layout_font { (71, 58) } else { (59, 49) };
+    let (expected_count, min_matched) = if arial.is_some() { (71, 58) } else { (59, 49) };
     assert_eq!(count, expected_count);
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     assert!(matched >= min_matched, "{matched}/{count} at measurement tolerance");

@@ -32,8 +32,23 @@ impl Ctx<'_> {
     }
 }
 
+/// Accumulate one destination pixel at a time, preserving source order for each channel.
+fn horizontal_row<const N: usize>(row: &[u8], out: &mut [f32], columns: &[Vec<(usize, f32)>]) {
+    let (pixels, _) = row.as_chunks::<N>();
+    let (output, _) = out.as_chunks_mut::<N>();
+    for (pixel, column) in output.iter_mut().zip(columns) {
+        let mut sum = [0.0; N];
+        for &(j, weight) in column {
+            for (value, sample) in sum.iter_mut().zip(pixels[j]) {
+                *value += weight * f32::from(sample);
+            }
+        }
+        *pixel = sum;
+    }
+}
+
 /// Area-average resampling of interleaved 8-bit samples.
-fn box_resample(src: &[u8], w: u32, h: u32, stride: usize, size: (u32, u32), reuse_rows: bool) -> Vec<u8> {
+fn box_resample(src: &[u8], w: u32, h: u32, stride: usize, size: (u32, u32), accelerate: bool) -> Vec<u8> {
     let (nw, nh) = size;
     let taps = |n: u32, m: u32| -> Vec<Vec<(usize, f32)>> {
         let scale = n as f64 / m as f64;
@@ -59,7 +74,7 @@ fn box_resample(src: &[u8], w: u32, h: u32, stride: usize, size: (u32, u32), reu
     let row_bytes = w as usize * stride;
     for y in 0..h as usize {
         let row = &src[y * row_bytes..(y + 1) * row_bytes];
-        if reuse_rows && w > nw && y > 0 {
+        if accelerate && w > nw && y > 0 {
             let previous = &src[(y - 1) * row_bytes..y * row_bytes];
             if previous.last() == row.last() && previous == row {
                 tmp.copy_within((y - 1) * row_out..y * row_out, y * row_out);
@@ -67,6 +82,14 @@ fn box_resample(src: &[u8], w: u32, h: u32, stride: usize, size: (u32, u32), reu
             }
         }
         let out = &mut tmp[y * row_out..(y + 1) * row_out];
+        if accelerate && w > nw {
+            match stride {
+                1 => { horizontal_row::<1>(row, out, &cx); continue; }
+                3 => { horizontal_row::<3>(row, out, &cx); continue; }
+                4 => { horizontal_row::<4>(row, out, &cx); continue; }
+                _ => {}
+            }
+        }
         for (x, t) in cx.iter().enumerate() {
             for &(j, wt) in t {
                 for c in 0..stride {
@@ -272,6 +295,23 @@ pub(super) fn encode_jpeg(color: &[u8], w: u32, h: u32, space: &ImgSpace, qualit
 #[cfg(test)]
 mod row_tests {
     use super::box_resample;
+
+    #[test]
+    fn varying_rows_match_the_scalar_filter_at_fractional_edges() {
+        for stride in 1..=5 {
+            for w in [2, 7, 31, 256] {
+                let mut state = 19u32;
+                let src: Vec<_> = (0..w * 9 * stride).map(|_| {
+                    state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+                    (state >> 24) as u8
+                }).collect();
+                for size in [(1, 1), (w as u32 / 2, 9), (w as u32 - 1, 5)] {
+                    let scalar = box_resample(&src, w as u32, 9, stride, size, false);
+                    assert_eq!(box_resample(&src, w as u32, 9, stride, size, true), scalar);
+                }
+            }
+        }
+    }
 
     #[test]
     fn repeated_scanlines_match_the_scalar_filter() {

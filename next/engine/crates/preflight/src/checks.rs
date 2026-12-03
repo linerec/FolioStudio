@@ -14,7 +14,7 @@ use crate::colors::InkTable;
 use crate::geom::{Doc, Placed};
 use crate::messages::Message;
 use crate::{Finding, Options, Severity};
-use folio_links::LinkReport;
+use folio_links::{LinkEntry, LinkReport};
 use folio_model::layout::DocumentLayout;
 use folio_model::{Document, ItemKind};
 use serde_json::{Value, json};
@@ -24,6 +24,7 @@ pub(super) struct Ctx<'d> {
     doc: &'d Document,
     layout: &'d DocumentLayout,
     pub(super) links: &'d LinkReport,
+    links_by_owner: HashMap<&'d str, &'d LinkEntry>,
     pub(super) o: &'d Options,
     pub(super) g: &'d Doc<'d>,
     inks: InkTable<'d>,
@@ -105,6 +106,7 @@ impl<'d> Ctx<'d> {
             doc,
             layout,
             links,
+            links_by_owner: links.by_owner(),
             o,
             inks: InkTable::new(doc),
             g,

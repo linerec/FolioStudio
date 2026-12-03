@@ -4,6 +4,11 @@ use crate::{gif, psd};
 use folio_color::{BlendSpace, Colors};
 use tiny_skia::Pixmap;
 
+mod jpeg_preview;
+mod png_preview;
+mod png_rows;
+mod premultiply;
+
 /// How a preview is drawn: the page's blend space (the same file shows differently on a
 /// page composited in CMYK) and whether it is the proxy of a placed PDF or EPS.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -42,14 +47,40 @@ pub(super) enum Samples {
     Cmyk,
 }
 
-pub(super) fn decode(bytes: &[u8], mode: ImageMode, colors: &Colors) -> Option<Pixmap> {
-    let (w, h, mut data, samples) = decode_rgba(bytes, colors, !mode.proxy)?;
+pub(super) fn decode(bytes: &[u8], mode: ImageMode, colors: &Colors, allowance: Option<u64>) -> Option<Pixmap> {
+    if bytes.starts_with(&[0xFF, 0xD8])
+        && let Some((w, h, mut rgba)) = allowance.and_then(|limit| jpeg_preview::decode(bytes, limit))
+    {
+        // The YCbCr decoder writes opaque RGBA, including at subsampled edges.
+        colors.rgba_to_display(&mut rgba, mode.blend);
+        return Pixmap::from_vec(rgba, tiny_skia::IntSize::from_wh(w, h)?);
+    }
+    let large_png_type = png_preview::large_type(bytes, allowance);
+    let direct = if large_png_type == Some(2) {
+        png_preview::decode_rgb(bytes).map(|(w, h, data)| (w, h, data, Samples::Rgb))
+    } else {
+        None
+    };
+    let (w, h, mut data, samples) =
+        direct.or_else(|| decode_samples(bytes, colors, !mode.proxy, allowance))?;
+    let transform = |pixels: &mut [u8]| prepare_pixels(pixels, samples, mode, colors, large_png_type);
+    if large_png_type == Some(6) {
+        png_rows::transform(&mut data, w as usize * 4, transform);
+    } else {
+        transform(&mut data);
+    }
+    Pixmap::from_vec(data, tiny_skia::IntSize::from_wh(w, h)?)
+}
+
+fn prepare_pixels(data: &mut [u8], samples: Samples, mode: ImageMode, colors: &Colors, large_png_type: Option<u8>) {
     if mode.proxy {
-        binary_alpha(&mut data, 4, 3);
+        binary_alpha(data, 4, 3);
     }
     // RGB samples are in the document RGB space (InDesign's policy for untagged RGB).
     match samples {
-        Samples::Rgb => colors.rgba_to_display(&mut data, mode.blend),
+        Samples::Rgb if large_png_type == Some(2) => colors.large_photo_to_display(data, mode.blend),
+        Samples::Rgb if large_png_type == Some(6) => colors.large_rgba_to_display(data, mode.blend),
+        Samples::Rgb => colors.rgba_to_display(data, mode.blend),
         Samples::Gray if mode.blend == BlendSpace::Cmyk => {
             for px in data.chunks_exact_mut(4) {
                 let rgb = colors.gray_through_cmyk(px[0]);
@@ -58,16 +89,7 @@ pub(super) fn decode(bytes: &[u8], mode: ImageMode, colors: &Colors) -> Option<P
         }
         Samples::Gray | Samples::Cmyk => {}
     }
-    // tiny-skia wants premultiplied RGBA
-    for px in data.chunks_exact_mut(4) {
-        let a = px[3] as u16;
-        if a < 255 {
-            px[0] = ((px[0] as u16 * a + 127) / 255) as u8;
-            px[1] = ((px[1] as u16 * a + 127) / 255) as u8;
-            px[2] = ((px[2] as u16 * a + 127) / 255) as u8;
-        }
-    }
-    Pixmap::from_vec(data, tiny_skia::IntSize::from_wh(w, h)?)
+    premultiply::apply(data, large_png_type.is_some());
 }
 
 /// RGBA of an image file and the model of its samples. CMYK (TIFF, JPEG) is converted with
@@ -75,6 +97,10 @@ pub(super) fn decode(bytes: &[u8], mode: ImageMode, colors: &Colors) -> Option<P
 /// TIFF reader for layouts it refuses. `straight`: associated (premultiplied) TIFF alpha is
 /// undone; otherwise the colour is returned as stored.
 pub(super) fn decode_rgba(bytes: &[u8], colors: &Colors, straight: bool) -> Option<(u32, u32, Vec<u8>, Samples)> {
+    decode_samples(bytes, colors, straight, None)
+}
+
+fn decode_samples(bytes: &[u8], colors: &Colors, straight: bool, allowance: Option<u64>) -> Option<(u32, u32, Vec<u8>, Samples)> {
     let tiff = bytes.starts_with(b"II*\0") || bytes.starts_with(b"MM\0*");
     if bytes.starts_with(b"8BPS") {
         let (w, h, image, alpha) = psd::composite(bytes)?;
@@ -102,16 +128,14 @@ pub(super) fn decode_rgba(bytes: &[u8], colors: &Colors, straight: bool) -> Opti
     if tiff && tiff_photometric(bytes) == Some(8) {
         return decode_tiff(bytes, colors, straight).map(|(w, h, d)| (w, h, d, Samples::Rgb));
     }
-    if bytes.starts_with(&[0xFF, 0xD8])
-        && let Some((w, h, d)) = decode_cmyk_jpeg(bytes, colors)
-    {
+    if bytes.starts_with(&[0xFF, 0xD8]) && let Some((w, h, d)) = decode_cmyk_jpeg(bytes, colors) {
         return Some((w, h, d, Samples::Cmyk));
     }
     match image::load_from_memory(bytes) {
         Ok(img) => {
             use image::ColorType;
             let gray = matches!(img.color(), ColorType::L8 | ColorType::La8 | ColorType::L16 | ColorType::La16);
-            let img = img.to_rgba8();
+            let img = preview_rgba(img, allowance);
             let (w, h) = img.dimensions();
             let mut data = img.into_raw();
             // a TIFF with associated (premultiplied) alpha: straight colour for compositing
@@ -125,6 +149,15 @@ pub(super) fn decode_rgba(bytes: &[u8], colors: &Colors, straight: bool) -> Opti
             decode_tiff(bytes, colors, straight).map(|(w, h, d)| (w, h, d, if gray { Samples::Gray } else { Samples::Rgb }))
         }
     }
+}
+
+fn preview_rgba(img: image::DynamicImage, allowance: Option<u64>) -> image::RgbaImage {
+    if let (Some(limit), Some(rgba)) = (allowance, img.as_rgba8())
+        && rgba.as_raw().len() as u64 > limit
+    {
+        return img.into_rgba8();
+    }
+    img.to_rgba8()
 }
 
 /// Whether a TIFF's extra sample is associated (premultiplied) alpha (ExtraSamples = 1).
@@ -466,6 +499,20 @@ mod proxy_tests {
     use super::*;
 
     #[test]
+    fn native_rgba_storage_is_reused_only_above_the_preview_allowance() {
+        let bytes = [7, 19, 111, 0, 41, 99, 170, 128, 255, 120, 3, 255];
+        for (budget, reuse) in [(None, false), (Some(12), false), (Some(11), true)] {
+            let image = image::RgbaImage::from_raw(3, 1, bytes.to_vec()).unwrap();
+            let address = image.as_ptr();
+            let rgba = preview_rgba(image.into(), budget);
+            assert_eq!(address == rgba.as_ptr(), reuse);
+            assert_eq!(rgba.as_raw(), &bytes);
+        }
+        let gray = image::GrayAlphaImage::from_raw(2, 1, vec![2, 0, 24, 137]).unwrap();
+        assert_eq!(preview_rgba(gray.into(), Some(0)).into_raw(), [2, 2, 2, 0, 24, 24, 24, 137]);
+    }
+
+    #[test]
     fn a_proxy_draws_its_stored_colour_where_alpha_is_not_zero() {
         let dir = std::env::temp_dir().join(format!("folio-render-proxy-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -474,11 +521,20 @@ mod proxy_tests {
         let path = path.to_string_lossy().into_owned();
         let colors = Colors::unmanaged();
         let bytes = std::fs::read(&path).unwrap();
-        let proxy = decode(&bytes, ImageMode { blend: BlendSpace::Rgb, proxy: true }, &colors).unwrap();
+        let proxy = decode(&bytes, ImageMode { blend: BlendSpace::Rgb, proxy: true }, &colors, None).unwrap();
         assert_eq!(&proxy.data()[4..], &[0, 0, 0, 255, 0, 0, 0, 0]);
         // an image preview keeps its soft alpha
-        let image = decode(&bytes, ImageMode { blend: BlendSpace::Rgb, proxy: false }, &colors).unwrap();
+        let image = decode(&bytes, ImageMode { blend: BlendSpace::Rgb, proxy: false }, &colors, None).unwrap();
         assert_eq!(image.data()[7], 108);
+        for blend in [BlendSpace::Rgb, BlendSpace::Cmyk] {
+            for proxy in [false, true] {
+                let mode = ImageMode { blend, proxy };
+                let original = decode(&bytes, mode, &colors, None).unwrap();
+                let reused = decode(&bytes, mode, &colors, Some(0)).unwrap();
+                assert_eq!(original.data(), reused.data());
+                assert!(decode(&bytes[..16], mode, &colors, Some(0)).is_none());
+            }
+        }
         assert!(is_proxy("PDF") && is_proxy("EPS") && !is_proxy("Image"));
     }
 }

@@ -6,14 +6,15 @@ import { t as tr } from '../i18n';
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { EditCommand } from '../engine';
-import type { DocumentInfo } from '../inspect';
+import type { BlendLevel, DocumentInfo } from '../inspect';
 import { trim } from '../inspect';
-import { MODES, modeLabel, type Target } from './effects';
+import type { Target } from './effects';
+import { MODES, modeLabel, levelLabel } from './effect-labels';
 import { NumberField } from './controls/numberfield';
 import { stepOfLength } from './controls/lengthfield';
 
 export type EffectName = 'dropShadow' | 'innerShadow' | 'outerGlow' | 'innerGlow' | 'bevelAndEmboss' | 'satin' | 'basicFeather' | 'directionalFeather' | 'gradientFeather';
-export type FxLevel = 'object' | 'stroke' | 'fill' | 'text' | 'graphic';
+export type FxLevel = BlendLevel;
 export type FxPage = 'transparency' | EffectName;
 type Value = number | string | boolean | number[];
 type Values = Record<string, Value>;
@@ -28,7 +29,6 @@ export const effectLabel = (e: FxPage) => ({
 })[e];
 /** The levels in the dialog's order. */
 const LEVELS: FxLevel[] = ['object', 'stroke', 'fill', 'text', 'graphic'];
-const levelLabel = (l: FxLevel) => ({ object: tr('개체'), stroke: tr('획'), fill: tr('칠'), text: tr('텍스트'), graphic: tr('그래픽') })[l];
 
 type Field =
   | { key: string; label: () => string; kind: 'mode' | 'color' | 'bool' }

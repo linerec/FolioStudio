@@ -1,3 +1,4 @@
+import { askDocument } from '../ai/attachments';
 import { conveyorActions,conveyorKey,loadedCursor } from '../ui/conveyor';
 import { t as tr } from '../i18n';
 import { useCallback,useEffect,useMemo,useRef } from 'react';
@@ -73,6 +74,7 @@ export function useAppEvents(context: AppContext, commandsRef: RefObject<Command
         if (presenting) { setPresenting(false); return; }
         // the cursor loaded by Edit ▸ Place and Link is emptied first
         if (loadedCursor.get()) { void conveyorActions.unload().catch(() => undefined); return; }
+        if (tool === 'aiRegion') { setTool('selection'); askDocument([]); return; }
         if (tool !== 'selection' && tool !== 'direct') { setTool('selection'); return; }
         if (selection.some((s) => s.content) || selection.length) { commandsRef.current['object.selectContainer']?.run?.(); return; }
         return;

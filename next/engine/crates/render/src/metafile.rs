@@ -439,12 +439,16 @@ mod tests {
         v.iter().flat_map(|x| x.to_le_bytes()).collect()
     }
 
-    /// An EMF of 100 × 50 mm on a 1000 × 500 device (10 px per mm) with a red filled rectangle and a blue polyline.
-    pub(crate) fn sample_emf() -> Vec<u8> {
+    fn emf_header() -> Vec<u8> {
         let mut header = ints(&[0, 0, 999, 499, 0, 0, 10000, 5000]);
         header.extend(b" EMF");
         header.extend(ints(&[0x10000, 0, 0, 0, 0, 0, 0, 1000, 500, 100, 50]));
-        let mut b = rec(1, &header);
+        rec(1, &header)
+    }
+
+    /// An EMF of 100 × 50 mm on a 1000 × 500 device (10 px per mm) with a red filled rectangle and a blue polyline.
+    pub(crate) fn sample_emf() -> Vec<u8> {
+        let mut b = emf_header();
         b.extend(rec(39, &ints(&[1, 0, 0x0000FF, 0])));
         b.extend(rec(37, &ints(&[1])));
         b.extend(rec(37, &ints(&[0x8000_0008u32 as i32])));
@@ -479,10 +483,7 @@ mod tests {
 
     #[test]
     fn emf_text_and_bitmaps_are_drawn() {
-        let mut header = ints(&[0, 0, 999, 499, 0, 0, 10000, 5000]);
-        header.extend(b" EMF");
-        header.extend(ints(&[0x10000, 0, 0, 0, 0, 0, 0, 1000, 500, 100, 50]));
-        let mut b = rec(1, &header);
+        let mut b = emf_header();
         // EXTCREATEFONTINDIRECTW: object 1, height -40, weight 700, face "Arial"
         let mut font = ints(&[1, -40, 0, 0, 0, 700]);
         font.extend([0u8; 8]);
@@ -526,6 +527,67 @@ mod tests {
         let parts = scene.parts(1.0);
         assert!(parts.iter().any(|p| matches!(p, crate::svg::Part::Shape(_))), "glyph outlines");
         assert!(parts.iter().any(|p| matches!(p, crate::svg::Part::Raster { .. })), "the bitmap");
+    }
+
+    #[test]
+    fn emf_stops_at_eof_or_an_incomplete_record() {
+        let mut prefix = emf_header();
+        prefix.extend(rec(43, &ints(&[10, 20, 100, 120])));
+        prefix.extend(rec(67, &[]));
+        let expected = convert(&prefix).unwrap();
+        assert_eq!(expected.skipped, vec![("clipping".to_string(), 1)]);
+        for stop in [rec(14, &[]), ints(&[29, 4]), ints(&[29, 80])] {
+            let mut input = prefix.clone();
+            input.extend(stop);
+            input.extend(rec(29, &[]));
+            let actual = convert(&input).unwrap();
+            assert_eq!(actual.svg, expected.svg);
+            assert_eq!(actual.skipped, expected.skipped);
+        }
+    }
+
+    #[test]
+    fn emf_polygon_point_widths_produce_the_same_path() {
+        let points = [-2i16, 3, 50, 20, 10, 70];
+        let mut short = ints(&[0, 0, 0, 0, 3]);
+        short.extend(points.iter().flat_map(|n| n.to_le_bytes()));
+        let mut long = ints(&[0, 0, 0, 0, 3]);
+        long.extend(points.iter().flat_map(|&n| i32::from(n).to_le_bytes()));
+        let render = |kind, data: &[u8]| {
+            let mut input = emf_header();
+            input.extend(rec(kind, data));
+            convert(&input).unwrap().svg
+        };
+        let svg = render(86, &short);
+        assert!(svg.contains("M-2 3 L50 20 L10 70"));
+        assert_eq!(svg, render(3, &long));
+    }
+
+    #[test]
+    fn emf_ansi_text_reads_offsets_and_paired_advances() {
+        // Offsets start at the record header. With ETO_PDY each x advance precedes a y advance.
+        let mut text = ints(&[0, 0, 0, 0, 1, 0, 0, 12, 40, 3, 76, 0x2000, 0, 0, 0, 0, 80]);
+        text.extend(b"ABC\0");
+        text.extend(ints(&[5, 99, 7, 99, 9, 99]));
+        let mut input = emf_header();
+        input.extend(rec(83, &text));
+        let converted = convert(&input).unwrap();
+        assert!(converted.svg.contains("x=\"12 17 24\""));
+        assert!(converted.svg.contains(">ABC</text>"));
+    }
+
+    #[test]
+    fn emf_source_free_blit_uses_the_restored_brush() {
+        let mut input = emf_header();
+        input.extend(rec(39, &ints(&[1, 0, 0x0000ff, 0])));
+        input.extend(rec(37, &ints(&[1])));
+        input.extend(rec(33, &[]));
+        input.extend(rec(37, &ints(&[0x8000_0005u32 as i32])));
+        input.extend(rec(34, &ints(&[-1])));
+        input.extend(rec(76, &ints(&[0, 0, 0, 0, 2, 3, 5, 6, 0x00f0_0021])));
+        let converted = convert(&input).unwrap();
+        assert!(converted.svg.contains("M2 3 L7 3 L7 9 L2 9 Z\" fill=\"#ff0000\""));
+        assert!(converted.skipped.is_empty());
     }
 
     #[test]

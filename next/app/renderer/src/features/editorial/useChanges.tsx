@@ -5,6 +5,7 @@ import type { TextSelectionState } from '../../ui/textedit';
 import type { Command } from '../../ui/commands';
 import { tr } from '../../i18n';
 import { ChangesPanel, type ChangeRow } from './ChangesPanel';
+import { rowNavigation } from './row-navigation';
 type Context={info:DocumentInfo|null;editable:boolean;selection:TextSelectionState|null;edit:(label:string,commands:EditCommand[])=>Promise<EditResult|null>;show:()=>void;reveal:(r:{story:string;start:number;end:number})=>void};
 export function useChanges(ctx:Context) {
   const [picked,setPicked]=useState<{story:string;index:number}|null>(null);
@@ -15,7 +16,7 @@ export function useChanges(ctx:Context) {
   const story=ctx.selection?.story??active?.story;
   const tracking=stories.find(s=>s.id===story)?.trackChanges??false;
   const pick=(r:ChangeRow)=>{setPicked(r);ctx.show();ctx.reveal({story:r.story,start:r.change.start,end:r.change.end});};
-  const next=(by:number)=>{if(rows.length){const i=active?rows.indexOf(active):(by>0?-1:0);pick(rows[(i+by+rows.length)%rows.length]);}};
+  const navigation = rowNavigation(rows, active, pick);
   const setTracking=(document:boolean,enabled:boolean)=>ctx.editable&&(document?stories.length:story)?()=>void ctx.edit(tr('변경 내용 추적'),[{op:'setTrackChanges',story:story??stories[0].id,document,enabled}]):undefined;
   const resolve=async(accept:boolean,document=false,all=false,user='',findNext=false)=>{
     const owner=document?(story??rows[0]?.story):all?story:active?.story;
@@ -29,8 +30,8 @@ export function useChanges(ctx:Context) {
     'id.type.trackChanges.trackChangesInCurrentStory':{run:setTracking(false,!tracking),checked:tracking},
     'id.type.trackChanges.enableTrackingInAllStories':{run:setTracking(true,true)},
     'id.type.trackChanges.disableTrackingInAllStories':{run:setTracking(true,false)},
-    'id.type.trackChanges.previousChange':{run:rows.length?()=>next(-1):undefined},
-    'id.type.trackChanges.nextChange':{run:rows.length?()=>next(1):undefined},
+    'id.type.trackChanges.previousChange':{run:navigation.previous},
+    'id.type.trackChanges.nextChange':{run:navigation.next},
   };
   for(const accept of [true,false]) {
     const verb=accept?'accept':'reject';
