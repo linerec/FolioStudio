@@ -74,16 +74,16 @@ export type EditCommand =
   | import('./objectstyles.generated').ObjectStyleCommand
   | RegisteredEditCommand
   | import('./features/color/commands.generated').ColorCommand
-  | { op: 'threadText'; id: string; next: string | null }
+  | { op: 'threadText'; id: string; next: string | null; expectedNext?:string }
   | { op: 'createThreadFrame'; id: string; page: string; rect: [number, number, number, number]; layer?: string }
   | { op: 'placeText'; file: string; options?: { characterSet?: string; removeFormatting?: boolean; convertPageBreaks?: 'PAGE_BREAK' | 'COLUMN_BREAK' | 'NONE'; useTypographersQuotes?: boolean; stripReturnsBetweenLines?: boolean; stripReturnsBetweenParagraphs?: boolean; convertSpacesIntoTabs?: boolean; spacesIntoTabsCount?: number; preserveGraphics?: boolean; fillMissingGlyphs?: boolean }; id?: string; page?: string; point?: [number, number]; rect?: [number, number, number, number]; layer?: string }
-  | { op: 'placeGraphic'; file: string; pdf?: PdfOptions; options?: { renderingIntent?: string }; id?: string; page?: string; point?: [number, number]; rect?: [number, number, number, number]; layer?: string }
+  | { op: 'placeGraphic'; file: string; namedLocation?: string; pdf?: PdfOptions; options?: { renderingIntent?: string }; id?: string; page?: string; point?: [number, number]; rect?: [number, number, number, number]; layer?: string }
   | { op: 'insertPages'; count: number; before?: string; master?: string | null }
   | { op: 'overrideParentItems'; page: string; ids?: string[] }
   | { op: 'rotateAbout'; ids: string[]; by: number; point: [number, number] }
   | { op: 'makeCompoundPath'; ids: string[] }
   | { op: 'releaseCompoundPath'; id: string }
-  | { op: 'relinkGraphic'; id: string; file: string }
+  | { op: 'relinkGraphic'; id: string; file: string; namedLocation?: string }
   | { op: 'embedLink'; id: string; file: string }
   | { op: 'unembedLink'; id: string; uri?: string }
   | { op: 'setPageColor'; pages?: string[]; masters?: string[]; color: string }
@@ -451,9 +451,10 @@ export type PreflightReport = {
   summary: { errors: number; warnings: number; infos: number; byRule: Record<string, number>; elapsedMs: number };
 };
 
-export type LinkStatus = 'found' | 'missing' | 'modified' | 'embedded' | 'ambiguous';
+export type LinkStatus = 'pending' | 'found' | 'missing' | 'modified' | 'embedded' | 'ambiguous';
 
 export type LinkRow = {
+  unconfiguredLocation?: string;
   pdf?: { page: number; crop: string; transparentBackground: boolean; width: number; height: number } | null;
   pdfPages?: number | null;
   owner: string;
@@ -671,6 +672,8 @@ type Reply = { header: Record<string, any>; body: Uint8Array };
 
 /** Kept in the app's data folder (not in documents). */
 export type Settings = {
+  chatNotifications?: boolean;
+  mutedChannels?: Record<string,boolean>;
   preferences?: Record<string, import('./features/preferences/fields').PrefValue>;
   shortcuts?: Record<string, string[]>;
   flattenerPresets?: unknown;
@@ -713,7 +716,13 @@ declare global {
       pdfCommentsDialog(root: string): Promise<string | null>;
       /** A PDF from outside the project copied into its `reviews` folder (after the person agreed): its project-relative path. */
       copyPdfIntoProject(source: string, root: string): Promise<{ ok: true; path: string } | { ok: false; error: string }>;
+      engineStopped(): Promise<boolean>;
+      restartEngine(): Promise<void>;
+      openLogs(): Promise<string>;
+      reportError(kind: string, name?: string, stack?: string): void;
       initialPath(): Promise<string | null>;
+      chatIndicator(count:number,title?:string,body?:string):Promise<void>;
+      takeInvitation(): Promise<string | null>;
       recent(): Promise<string[]>;
       pathForFile(file: File): string;
       onEvent(listener: (e: EngineEvent) => void): () => void;
@@ -783,15 +792,15 @@ export type AppWinView = {
 };
 export type AppWinReply = { ok: true; changed: boolean; view?: AppWinView; state?: unknown; layout?: unknown[] } | { ok: false; error: string; message: string };
 
-export async function openDocument(path: string): Promise<DocumentSummary> {
-  const { header } = await window.folio.request({ cmd: 'open', path });
+export async function openDocument(path: string, reload = false): Promise<DocumentSummary> {
+  const { header } = await window.folio.request({ cmd: 'open', path, reload });
   if (!header.ok) throw new Error(header.error ?? 'open failed');
   return header.document as DocumentSummary;
 }
 
 export type Bitmap = { page: number; scale: number; width: number; height: number; pixels: Uint8ClampedArray<ArrayBuffer>; ms: number };
 
-type Job = { page: number; scale: number; region?: number[]; view?: InkView | null; priority: number; resolve: (b: Bitmap) => void; reject: (e: Error) => void };
+type Job = { page: number; scale: number; region?: number[]; owner?: object; view?: InkView | null; priority: number; resolve: (b: Bitmap) => void; reject: (e: Error) => void };
 
 /** Limits renders in flight and serves visible pages before thumbnails. */
 export class RenderQueue {
@@ -810,12 +819,19 @@ export class RenderQueue {
   }
 
   /** Renders only `region` = [left, top, right, bottom] of the page, in points. */
-  renderRegion(page: number, scale: number, region: number[], priority: number, view?: InkView | null): Promise<Bitmap> {
+  renderRegion(page: number, scale: number, region: number[], priority: number, view?: InkView | null, owner?: object): Promise<Bitmap> {
     return new Promise((resolve, reject) => {
-      this.queue.push({ page, scale, region, view, priority, resolve, reject });
+      this.queue.push({ page, scale, region, view, owner, priority, resolve, reject });
       this.queue.sort((a, b) => a.priority - b.priority);
       this.pump();
     });
+  }
+
+  prioritizeRegions(matches: (owner: object) => boolean) {
+    const visible = new Set(this.queue.filter(job => job.owner && matches(job.owner)));
+    if (visible.size) {
+      this.queue.sort((a, b) => a.priority - b.priority || Number(visible.has(b)) - Number(visible.has(a)));
+    }
   }
 
   clear() {

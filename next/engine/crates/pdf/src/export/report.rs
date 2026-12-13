@@ -1,5 +1,8 @@
 //! Summarizes document resources, warnings and the written PDF.
 
+#[cfg(test)]
+mod tests;
+
 use super::Source;
 use crate::colors::{CsDef, Resolver};
 use crate::output::document::Written;
@@ -7,7 +10,7 @@ use crate::registry::Registry;
 use crate::settings::OutputSettings;
 use crate::{ConvertReport, Exported, FlattenReport, FontReport, InkReport, LinkUsage, OutputIntentReport, Report};
 use folio_model::Document;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 fn ink_usage(doc: &Document, resolver: &Resolver<'_>) -> Vec<InkReport> {
     let mut inks: Vec<InkReport> = Vec::new();
@@ -32,29 +35,40 @@ fn ink_usage(doc: &Document, resolver: &Resolver<'_>) -> Vec<InkReport> {
     inks
 }
 
+fn missing_character_counts(doc: &Document, missing: &[(String, String)]) -> Vec<usize> {
+    let runs = doc.stories.values().flat_map(|s| &s.paragraphs).flat_map(|p| &p.runs);
+    match missing {
+        [] => Vec::new(),
+        [(family, style)] => vec![runs
+            .filter(|run| &run.attrs.font_family == family && &run.attrs.font_style == style)
+            .map(|run| run.text.chars().count())
+            .sum()],
+        _ => {
+            let mut counts: HashMap<_, usize> = missing.iter().map(|(f, s)| ((f, s), 0)).collect();
+            for run in runs {
+                if let Some(count) = counts.get_mut(&(&run.attrs.font_family, &run.attrs.font_style)) {
+                    *count += run.text.chars().count();
+                }
+            }
+            missing.iter().map(|(family, style)| counts[&(family, style)]).collect()
+        }
+    }
+}
+
 fn missing_fonts(source: Source<'_>) -> Vec<FontReport> {
     let Source { doc, layout, fonts } = source;
-    let mut fonts_missing = Vec::new();
-    for (family, style) in &layout.missing_fonts {
+    let counts = missing_character_counts(doc, &layout.missing_fonts);
+    layout.missing_fonts.iter().zip(counts).map(|((family, style), characters)| {
         let r = fonts.resolve(family, style, &doc.font_table);
-        let characters = doc
-            .stories
-            .values()
-            .flat_map(|s| &s.paragraphs)
-            .flat_map(|p| &p.runs)
-            .filter(|r| &r.attrs.font_family == family && &r.attrs.font_style == style)
-            .map(|r| r.text.chars().count())
-            .sum();
-        fonts_missing.push(FontReport {
+        FontReport {
             family: family.clone(),
             style: style.clone(),
             embedded: fonts.face_info(r.font).map(|f| f.postscript.clone()),
             exact: r.exact,
             glyphs: 0,
             characters,
-        });
-    }
-    fonts_missing
+        }
+    }).collect()
 }
 
 pub(super) fn finish(

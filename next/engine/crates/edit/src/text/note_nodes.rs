@@ -43,7 +43,7 @@ pub(crate) fn to_text(w:&mut Work<'_>,id:&String,index:&usize,user:&String,date:
     let tracking=track_edit::enabled(w,id)?;
     let (part,ix,i,owner)=locate(w,id)?;
     let source=w.text(&part)?;
-    if !source.contains("<Change ")&&!tracking {return notes::to_text(w,id,index);}
+    if !source.contains("<Change")&&!tracking {return notes::to_text(w,id,index);}
     let node=*nodes(source,&ix,i).get(*index).ok_or_else(||EditError::new("notFound",format!("note {index}")))?;
     let raw=source[ix.nodes[node].start..ix.nodes[node].end].to_owned();
     let metadata=folio_idml::editorial::metadata(source,&owner).map_err(|e|EditError::new("xml",e))?.0;
@@ -59,9 +59,9 @@ pub(crate) fn to_text(w:&mut Work<'_>,id:&String,index:&usize,user:&String,date:
     let mut atoms=notes::expand(w,&mut s,&marker,&raw,before,after)?;
     if atoms.iter().any(|a|!a.content&&a.ch!='\r'){return Err(unsupported("conversion of a tracked note containing objects"));}
     if tracking&&!atoms.is_empty(){
-        let reference=author::reference(w,user)?;
+        let reference=author::change_reference(w,&owner,user)?;
         let marker_ix=Index::scan(&marker.raw).map_err(|e|EditError::new("xml",e))?;
-        let own=marker.raw.starts_with("<Change ")&&marker_ix.value(&marker.raw,0,"UserName").unwrap_or_default().trim_start_matches("$ID/")==user.trim_start_matches("$ID/");
+        let own=marker.is_change()&&marker_ix.value(&marker.raw,0,"UserName").unwrap_or_default().trim_start_matches("$ID/")==user.trim_start_matches("$ID/");
         let mut records=Vec::new();let mut start=0;
         for end in 1..=atoms.len(){
             if end<atoms.len()&&s.characters[atoms[start].c].key==s.characters[atoms[end].c].key {continue;}
@@ -73,6 +73,6 @@ pub(crate) fn to_text(w:&mut Work<'_>,id:&String,index:&usize,user:&String,date:
         atoms=records;
     }
     s.atoms.splice(first..last,atoms);
-    track_edit::join_insertions(&mut s,user)?;
+    track_edit::join_insertions(w,&owner,&mut s,user)?;
     write(w,&part,&owner,&s)
 }

@@ -70,10 +70,10 @@ pub(super) fn new_parent(w: &mut Work<'_>, pages: Option<u32>, prefix: Option<&s
     let direction = doc_pref(w, "MarginPreference", "ColumnDirection").unwrap_or_else(|| "Horizontal".into());
     // the layout grid of the document's parents (InDesign's named-grid default otherwise)
     let grid = grid_of(w, &existing).unwrap_or_else(|| "<GridDataInformation FontStyle=\"Regular\" PointSize=\"12\" CharacterAki=\"0\" LineAki=\"9\" HorizontalScale=\"100\" VerticalScale=\"100\" LineAlignment=\"LeftOrTopLineJustify\" GridAlignment=\"AlignEmCenter\" CharacterAlignment=\"AlignEmCenter\">\n\t<Properties>\n\t\t<AppliedFont type=\"string\">Minion Pro</AppliedFont>\n\t</Properties>\n</GridDataInformation>".into());
-    let id = w.new_id();
+    let id = w.new_id()?;
     let mut pages_xml = String::new();
     for k in 0..count {
-        let pid = w.new_id();
+        let pid = w.new_id()?;
         // the pages are centred on the spine at x = 0 (measured for 1, 2, 3, 4, 5 and 10 pages)
         let tx = (k as f64 - count as f64 / 2.0) * width;
         let grid = reindent(&grid, "\t\t\t");
@@ -195,7 +195,7 @@ pub(super) fn copy_parent_from(w: &mut Work<'_>, src: &str, stories: &super::cli
     let cx = Index::scan(src).map_err(|e| EditError::new("xml", e))?;
     for k in 0..cx.nodes.len() {
         if let Some(s) = cx.attr(src, k, "Self") && !map.iter().any(|(old,_)|old==s) {
-            let new = w.new_id();
+            let new = w.new_id()?;
             map.push((s.to_owned(), new));
         }
     }

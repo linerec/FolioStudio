@@ -171,18 +171,18 @@ fn create_with(w: &mut Work<'_>, ids: &[String], shapes: &str, keep: bool) -> Re
         let mut xml = String::new();
         let mut made = Vec::new();
         if sh.polys.len() > 1 {
-            let gid = w.new_id();
+            let gid = w.new_id()?;
             made.push(gid.clone());
             let mut members = String::new();
             // IDML lists a group's members back to front: the last line (run) first
             for p in sh.polys.iter().rev() {
-                let pid = w.new_id();
+                let pid = w.new_id()?;
                 members.push_str(&polygon_xml(&pid, None, &m, p, tl));
                 made.push(pid);
             }
             xml.push_str(&group_xml(&gid, &layer, &sh.polys, &members));
         } else {
-            let pid = w.new_id();
+            let pid = w.new_id()?;
             xml.push_str(&polygon_xml(&pid, Some(&layer), &m, &sh.polys[0], tl));
             made.push(pid);
         }
@@ -305,7 +305,7 @@ pub(crate) fn create_range(w: &mut Work<'_>, story: &str, start: &usize, end: &u
         // a stroked polygon is put by the outer edge of its stroke (outlines-c3), the object's height and place by the bare path
         let (vis_x, _, _, vis_y) = if run.poly.stroke.is_empty() { (min_x, min_y, 0.0, max_y) } else { stroke_bounds(&rel, run.poly.weight).ok_or_else(|| EditError::new("invalid", "empty outline"))? };
         let transform = Mat([1.0, 0.0, 0.0, 1.0, -vis_x, -vis_y]).text();
-        let id = w.new_id();
+        let id = w.new_id()?;
         let poly = Poly { fill: run.poly.fill.clone(), tint: run.poly.tint, stroke: run.poly.stroke.clone(), weight: run.poly.weight, paths: run.poly.paths.clone() };
         let xml = polygon_core(&id, None, &transform, &poly, tl, Some(&anchor));
         crate::text::replace_with_object(w, &story_id, run.start, run.end, &xml, run.leading, shift)?;

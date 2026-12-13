@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
+import { NamedLocations } from '../features/projectassets/NamedLocations';
 import { AiSettings } from '../ai/Settings';
 import { tr } from '../i18n';
 import type { EditResult } from '../engine';
 import { documentPath } from '../project';
 import { DialogFields } from './dialog/DialogFields';
-import { focusFirstDialogInput, handleDialogKey } from './dialog/keyboard';
+import { focusDialog, handleDialogKey } from './dialog/keyboard';
 import type { Definition, Field, Preview, Row, State, Units, Value } from './dialog/schema';
 import { PREVIEW_PANELS, STATUS_PANELS } from './dialog-editors';
 
@@ -22,8 +23,8 @@ function setAt(values: Record<string, Value>, path: string, value: Value): Recor
 
 /** One form renderer; fields, tabs, buttons and the edit commands belong to the shared registry (next/shared/dialogs/<id>.json).
  *  With `scope="app"` it shows the engine's app dialog (no document needed); `done` gets what the applied dialog's requests answered. */
-export function DialogFrame({ path = '', units, applied, scope = 'document', done }: {
-  path?: string; units: Units; applied?: (edit: EditResult) => void; scope?: 'app' | 'document'; done?: (dialog: string, result: unknown) => void | Promise<unknown>;
+export function DialogFrame({ path = '', projectRoot, units, applied, scope = 'document', done }: {
+  path?: string; projectRoot?: string; units: Units; applied?: (edit: EditResult) => void; scope?: 'app' | 'document'; done?: (dialog: string, result: unknown) => void | Promise<unknown>;
 }) {
   const [state, setState] = useState<State>(null), [definitions, setDefinitions] = useState<Record<string, Definition>>({});
   const [error, setError] = useState(''), [busy, setBusy] = useState(false), [tab, setTab] = useState('');
@@ -43,7 +44,7 @@ export function DialogFrame({ path = '', units, applied, scope = 'document', don
   useEffect(() => {
     aiFieldErrors.current.clear();
     setTab(current.current?.context.tab ?? '');
-    focusFirstDialogInput(box.current);
+    return focusDialog(box.current);
   }, [state?.dialog]);
   useEffect(() => {
     let gone = false;
@@ -109,7 +110,8 @@ export function DialogFrame({ path = '', units, applied, scope = 'document', don
   // (a dialog in stages asks only while it shows its form: File ▸ Package's plan is not asked for again while it runs)
   const stagesOf = state ? definitions[state.dialog]?.stages : undefined;
   const wantsPreview = !!(state && definitions[state.dialog]?.preview) && (!stagesOf || state?.values[stagesOf.field] === stagesOf.form);
-  const previewKey = wantsPreview ? JSON.stringify(state?.values) : '';
+  const previewValues = state?.dialog === 'newIssue' ? state.values.source : state?.values;
+  const previewKey = wantsPreview ? JSON.stringify(previewValues) : '';
   useEffect(() => {
     if (!wantsPreview) { setPreview(null); setPreviewing(false); return; }
     const mine = ++asked.current;
@@ -270,6 +272,7 @@ export function DialogFrame({ path = '', units, applied, scope = 'document', don
             onClick={() => { setTab(t.id); setError(''); }}>{tr(t.label)}</button>)}</nav>
           <div className="preferences-panels"><section className={alone ? undefined : activeDef?.className} aria-label={tabLabel ? tr(tabLabel) : undefined}>
             {!fields.some(f => f.group) && tabLabel && <h3>{tr(tabLabel)}</h3>}{body}
+            {activeTab === 'namedLocations' && <NamedLocations key={projectRoot} root={projectRoot} />}
             {activeDef?.note && !alone && <p className="differs-note" data-differs={activeDef.differs}>{tr(activeDef.note)}</p>}</section></div>
         </div> : <>{body}{summary}{(def.tabNotes ?? []).filter(n => n.tab === activeTab && matches(n.when))
           .map(n => <p key={n.text} className="muted small" data-tab-note={n.tab}>{tr(n.text, noteArgs)}</p>)}</>}
@@ -294,7 +297,7 @@ export function DialogFrame({ path = '', units, applied, scope = 'document', don
           {preview?.ok === false ? tr(def.preview.failed, { 0: preview.error ?? '' }) : preview?.values ? tr(def.preview.text ?? '', preview.values) : ''}</p>}
         {def.preview && panel && <div data-engine-preview={previewing && !preview ? 'pending' : preview?.ok === false ? 'error' : preview ? 'ready' : 'empty'}>
           {preview?.ok === false ? <p role="alert">{tr(def.preview.failed, { 0: preview.error ?? '' })}</p>
-            : preview ? panel({ preview, values: state.values, set: (field, value) => change(field, value) }) : <p className="muted">{tr(def.preview.pending)}</p>}
+            : preview ? panel({ preview, values: state.values, set: (field, value) => change(field, value as Value) }) : <p className="muted">{tr(def.preview.pending)}</p>}
         </div>}
         {def.preview && !listed && !sheets && !textual && !panel && <div>
           <div>{tr(def.preview.title)}</div>

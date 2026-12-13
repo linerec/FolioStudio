@@ -134,6 +134,11 @@ pub(super) fn profile_choices(def: &Value, source: &str, space: &str, profiles: 
 /// `projectFolders`: the folders of the project a file can be saved in (`project` of the values; its project-relative paths, as the
 /// project explorer lists them; the project folder itself is the empty choice).
 fn project_folders(source: &str, requested: &Value) -> Option<Vec<Value>> {
+    if source == "issueDocuments" {
+        let project = folio_project::manifest::open(std::path::Path::new(requested["project"].as_str()?)).ok()?;
+        let tree = folio_project::tree::list(&project);
+        return Some(tree["documents"].as_array()?.iter().map(|d| json!({"value":d["path"], "label":d["path"]})).collect());
+    }
     if source != "projectFolders" { return None; }
     fn walk(entries: &Value, out: &mut Vec<Value>) {
         for e in entries.as_array().into_iter().flatten().filter(|e| e["kind"] == "dir") {

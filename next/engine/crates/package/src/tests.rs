@@ -1,6 +1,7 @@
 //! Whole-package tests on a synthetic document: names, collisions, the atomic folder,
 //! cancel and failure cleanup, protected folders, both copy methods, the PDF slot.
 
+mod report_fonts;
 mod report_links;
 
 use super::*;

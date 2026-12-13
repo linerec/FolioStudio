@@ -25,6 +25,9 @@ use std::time::Duration;
 pub enum Incoming {
     Line { text: String, mcp: bool },
     AiPump,
+    Collaboration(Value),
+    CollabReplica(folio_collab::net::participant::projection::Job),
+    CollabDocument(folio_collab::net::host::document::Job),
     AiModelList { request: Value, result: Result<Value,String> },
     AiTool { request: Value, files: bool },
     AiResult { call: String, reply: Value },

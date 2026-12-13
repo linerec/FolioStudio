@@ -8,7 +8,7 @@ fn yes() -> bool { true }
 #[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Command {
     /// Insert another text-frame chain after this frame, or detach its following chain.
-    ThreadText { id: String, #[serde(default)] next: Option<String> },
+    ThreadText { id: String, #[serde(default)] next: Option<String>, #[serde(default, skip_serializing_if="Option::is_none")] expected_next: Option<String> },
     /// Make a frame and insert it into the thread as a single reversible edit.
     CreateThreadFrame { id: String, page: String, rect: [f64; 4], #[serde(default)] layer: Option<String> },
     /// Links panel ▸ Relink: the graphic of a frame (or the graphic itself) takes another file as a replacement does (displayed
@@ -481,11 +481,11 @@ pub(crate) fn run(w: &mut Work<'_>, c: &Command) -> Result<(), EditError> {
         Command::Registered(command) => command.run(w),
         Command::PlaceText { source, id, page, rect, layer, point } => place_text::run(w, source, id.as_deref(), page.as_deref(), *point, *rect, layer.as_deref()),
         Command::Color(c) => c.run(w),
-        Command::ThreadText { id, next } => threading::run(w, id, next.as_deref()),
+        Command::ThreadText { id, next, expected_next } => threading::run(w, id, next.as_deref(), expected_next.as_deref()),
         Command::CreateThreadFrame { id, page, rect, layer } => {
             create::run(w, page, ItemKind::TextFrame, *rect, layer.as_deref(), 6, None)?;
             let next=w.created.last().unwrap().clone();
-            threading::run(w,id,Some(&next))
+            threading::run(w,id,Some(&next),None)
         },
         Command::PlaceGraphic { source, id, page, point, rect, layer } => place::run(w, source, id.as_deref(), page.as_deref(), *point, *rect, layer.as_deref(), false),
         Command::RelinkGraphic { source, id } => place::relink(w, source, id),

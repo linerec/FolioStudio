@@ -1,0 +1,266 @@
+{
+  "order": {
+    "new": [
+      [
+        "Color",
+        14
+      ],
+      [
+        "Ink",
+        4
+      ],
+      [
+        "PastedSmoothShade",
+        1
+      ],
+      [
+        "Swatch",
+        1
+      ],
+      [
+        "Gradient",
+        1
+      ],
+      [
+        "StrokeStyle",
+        18
+      ]
+    ],
+    "gradient": [
+      [
+        "Color",
+        14
+      ],
+      [
+        "Ink",
+        4
+      ],
+      [
+        "PastedSmoothShade",
+        1
+      ],
+      [
+        "Swatch",
+        1
+      ],
+      [
+        "Gradient",
+        2
+      ],
+      [
+        "StrokeStyle",
+        18
+      ]
+    ],
+    "custom": [
+      [
+        "Color",
+        14
+      ],
+      [
+        "Ink",
+        4
+      ],
+      [
+        "PastedSmoothShade",
+        1
+      ],
+      [
+        "Swatch",
+        1
+      ],
+      [
+        "Gradient",
+        2
+      ],
+      [
+        "StrokeStyle",
+        18
+      ],
+      [
+        "StripedStrokeStyle",
+        1
+      ],
+      [
+        "DottedStrokeStyle",
+        1
+      ],
+      [
+        "DashedStrokeStyle",
+        1
+      ]
+    ],
+    "reversed": [
+      [
+        "Color",
+        14
+      ],
+      [
+        "Ink",
+        4
+      ],
+      [
+        "PastedSmoothShade",
+        1
+      ],
+      [
+        "Swatch",
+        1
+      ],
+      [
+        "Gradient",
+        2
+      ],
+      [
+        "StrokeStyle",
+        18
+      ],
+      [
+        "DashedStrokeStyle",
+        1
+      ],
+      [
+        "DottedStrokeStyle",
+        1
+      ],
+      [
+        "StripedStrokeStyle",
+        1
+      ]
+    ]
+  },
+  "strokes": [
+    {
+      "Self": "StrokeStyle/$ID/Triple_Stroke",
+      "Name": "$ID/Triple_Stroke"
+    },
+    {
+      "Self": "StrokeStyle/$ID/ThickThinThick",
+      "Name": "$ID/ThickThinThick"
+    },
+    {
+      "Self": "StrokeStyle/$ID/ThinThickThin",
+      "Name": "$ID/ThinThickThin"
+    },
+    {
+      "Self": "StrokeStyle/$ID/ThickThick",
+      "Name": "$ID/ThickThick"
+    },
+    {
+      "Self": "StrokeStyle/$ID/ThickThin",
+      "Name": "$ID/ThickThin"
+    },
+    {
+      "Self": "StrokeStyle/$ID/ThinThick",
+      "Name": "$ID/ThinThick"
+    },
+    {
+      "Self": "StrokeStyle/$ID/ThinThin",
+      "Name": "$ID/ThinThin"
+    },
+    {
+      "Self": "StrokeStyle/$ID/Japanese Dots",
+      "Name": "$ID/Japanese Dots"
+    },
+    {
+      "Self": "StrokeStyle/$ID/White Diamond",
+      "Name": "$ID/White Diamond"
+    },
+    {
+      "Self": "StrokeStyle/$ID/Left Slant Hash",
+      "Name": "$ID/Left Slant Hash"
+    },
+    {
+      "Self": "StrokeStyle/$ID/Right Slant Hash",
+      "Name": "$ID/Right Slant Hash"
+    },
+    {
+      "Self": "StrokeStyle/$ID/Straight Hash",
+      "Name": "$ID/Straight Hash"
+    },
+    {
+      "Self": "StrokeStyle/$ID/Wavy",
+      "Name": "$ID/Wavy"
+    },
+    {
+      "Self": "StrokeStyle/$ID/Canned Dotted",
+      "Name": "$ID/Canned Dotted"
+    },
+    {
+      "Self": "StrokeStyle/$ID/Canned Dashed 3x2",
+      "Name": "$ID/Canned Dashed 3x2"
+    },
+    {
+      "Self": "StrokeStyle/$ID/Canned Dashed 4x4",
+      "Name": "$ID/Canned Dashed 4x4"
+    },
+    {
+      "Self": "StrokeStyle/$ID/Dashed",
+      "Name": "$ID/Dashed"
+    },
+    {
+      "Self": "StrokeStyle/$ID/Solid",
+      "Name": "$ID/Solid"
+    }
+  ],
+  "toc": [
+    {
+      "Self": "TOCStyle/$ID/DefaultTOCStyleName",
+      "TitleStyle": "ParagraphStyle/$ID/[No paragraph style]",
+      "Title": "Contents",
+      "Name": "$ID/DefaultTOCStyleName",
+      "RunIn": "false",
+      "IncludeHidden": "false",
+      "IncludeBookDocuments": "false",
+      "CreateBookmarks": "true",
+      "SetStoryDirection": "Horizontal",
+      "NumberedParagraphs": "IncludeFullParagraph",
+      "RemoveForcedLineBreak": "false",
+      "MakeAnchor": "false"
+    }
+  ],
+  "traps": [
+    {
+      "Self": "TrapPreset/$ID/k[No Trap Preset]",
+      "Name": "$ID/k[No Trap Preset]",
+      "DefaultTrapWidth": "0.25",
+      "BlackWidth": "0.5",
+      "TrapJoin": "MiterEndJoin",
+      "TrapEnd": "MiterTrapEnds",
+      "ObjectsToImages": "true",
+      "ImagesToImages": "true",
+      "InternalImages": "false",
+      "OneBitImages": "true",
+      "ImagePlacement": "CenterEdges",
+      "StepThreshold": "10",
+      "BlackColorThreshold": "100",
+      "BlackDensity": "1.6",
+      "SlidingTrapThreshold": "70",
+      "ColorReduction": "100"
+    },
+    {
+      "Self": "TrapPreset/$ID/kDefaultTrapStyleName",
+      "Name": "$ID/kDefaultTrapStyleName",
+      "DefaultTrapWidth": "0.25",
+      "BlackWidth": "0.5",
+      "TrapJoin": "MiterEndJoin",
+      "TrapEnd": "MiterTrapEnds",
+      "ObjectsToImages": "true",
+      "ImagesToImages": "true",
+      "InternalImages": "false",
+      "OneBitImages": "true",
+      "ImagePlacement": "CenterEdges",
+      "StepThreshold": "10",
+      "BlackColorThreshold": "100",
+      "BlackDensity": "1.6",
+      "SlidingTrapThreshold": "70",
+      "ColorReduction": "100"
+    }
+  ],
+  "conditions": [
+    {
+      "ShowConditionIndicators": "ShowIndicators",
+      "ActiveConditionSet": "n"
+    }
+  ]
+}

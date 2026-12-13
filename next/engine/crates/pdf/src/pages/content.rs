@@ -1,6 +1,6 @@
 //! Draws each output sheet and collects the regions that require raster flattening.
 
-use super::{OutPage, PageOut, draw_marks, master_sources};
+use super::{OutPage, PageOut, draw_marks, master_sources, page_info::PageInfo};
 use crate::content::{ResUse, Stream};
 use crate::draw::{Drawer, InlineItems, Source};
 use crate::registry::{FormDef, GsDef, Registry};
@@ -10,8 +10,6 @@ use folio_model::{Affine, Document, Rect};
 use folio_text::FontStore;
 use std::collections::{BTreeMap, HashMap};
 
-pub(crate) type MarkGlyphs = (Vec<(u16, f32)>, Vec<(u16, f32)>);
-
 pub(crate) struct PageDrawInput<'a, 'd> {
     pub(crate) doc: &'d Document,
     pub(crate) layout: &'d DocumentLayout,
@@ -19,8 +17,7 @@ pub(crate) struct PageDrawInput<'a, 'd> {
     pub(crate) opts: &'a ExportOptions,
     pub(crate) pages: &'a [OutPage<'d>],
     pub(crate) flattening: bool,
-    pub(crate) info_font: Option<u32>,
-    pub(crate) info_glyphs: &'a [MarkGlyphs],
+    pub(crate) page_info: Option<&'a PageInfo>,
 }
 
 pub(crate) struct DrawnPages {
@@ -32,7 +29,7 @@ pub(crate) struct DrawnPages {
 }
 
 pub(crate) fn draw_pages<'d>(reg: &mut Registry<'d>, input: PageDrawInput<'_, 'd>) -> DrawnPages {
-    let PageDrawInput { doc, layout, fonts, opts, pages, flattening, info_font, info_glyphs } = input;
+    let PageDrawInput { doc, layout, fonts, opts, pages, flattening, page_info } = input;
     // Flattening: the regions to rasterise and what the drawer found.
     let tile = flatten::tile_pt(opts.flatten.smooth_ppi);
     let mut flat_jobs: Vec<flatten::FlatJob> = Vec::new();
@@ -113,7 +110,7 @@ pub(crate) fn draw_pages<'d>(reg: &mut Registry<'d>, input: PageDrawInput<'_, 'd
         };
         let out_partial = PageOut { content: Vec::new(), used: ResUse::default(), transparency: false, media: [w, h], trim, bleed };
         if opts.marks.any() {
-            draw_marks(&mut s, reg, opts, &out_partial, info_font.map(|f| (f, info_glyphs[pi].0.as_slice(), info_glyphs[pi].1.as_slice())));
+            draw_marks(&mut s, reg, opts, &out_partial, page_info, pi);
         }
         let (mut content, mut used, transparency) = s.finish();
         if let Some(flat) = flat.filter(|f| !f.sites.is_empty()) {

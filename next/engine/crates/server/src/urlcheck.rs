@@ -58,7 +58,7 @@ fn resolve(base: &Url, location: &str) -> String {
     }
 }
 
-fn tls() -> Arc<rustls::ClientConfig> {
+pub(crate) fn tls() -> Arc<rustls::ClientConfig> {
     static CONFIG: OnceLock<Arc<rustls::ClientConfig>> = OnceLock::new();
     CONFIG.get_or_init(|| {
         let mut roots = rustls::RootCertStore::empty();

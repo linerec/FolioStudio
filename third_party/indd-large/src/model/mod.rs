@@ -158,6 +158,24 @@ mod tests {
     }
 
     #[test]
+    fn skipping_a_deep_group_keeps_its_shallower_sibling() {
+        let limit = MAX_ITEM_DEPTH as u32;
+        let mut objects = vec![group(1, &[2, limit + 2])];
+        objects.extend((2..=limit).map(|uid| group(uid, &[uid + 1])));
+        objects.extend([group(limit + 1, &[]), group(limit + 2, &[])]);
+        let bytes = synthetic::image(&objects);
+        let db = synthetic::database(&bytes, &objects);
+        let reader = Reader::new(&db);
+        let item = reader.page_item(1, None).unwrap().unwrap();
+        assert_eq!(item.children.len(), 2);
+        assert_eq!(item.children[1].uid, limit + 2);
+        assert_eq!(
+            *reader.warnings.borrow(),
+            [format!("item {} is nested more than {limit} deep; left out", limit + 1)]
+        );
+    }
+
+    #[test]
     fn items_that_cannot_be_read_are_left_out() {
         // Group 10 holds group 11, whose transform is cut short, and
         // group 12, whose attribute list is.

@@ -193,7 +193,7 @@ pub(super) fn create_guides(w: &mut Work<'_>, page: &str, rows: u32, columns: u3
                 let x = corner.0 + at;
                 s.pages.iter().zip(&sizes).find(|((_, c), sz)| x >= c.0 - 1e-6 && x <= c.0 + sz.0 + 1e-6).map_or(p, |((q, _), _)| *q)
             };
-            let id = w.new_id();
+            let id = w.new_id()?;
             made.push((host, format!(
                 "<Guide Self=\"{id}\" OverriddenPageItemProps=\"\" Orientation=\"{}\" Location=\"{}\" FitToPage=\"true\" ViewThreshold=\"5\" Locked=\"false\" ItemLayer=\"{}\" PageIndex=\"{}\" GuideType=\"Ruler\" GuideZone=\"1\">",
                 if horizontal { "Horizontal" } else { "Vertical" }, geom::num(location), escape(&layer), s.side(p))));
@@ -214,7 +214,7 @@ pub(super) fn create_guides(w: &mut Work<'_>, page: &str, rows: u32, columns: u3
         edits.push(match first_guide {
             Some(g) => {
                 let at = s.ix.nodes[g].start;
-                let line = s.t[..at].rfind('\n').map_or(at, |k| k + 1);
+                let line = line_start(&s.t, at);
                 (line..line, text)
             }
             None if n.empty => {
@@ -222,7 +222,7 @@ pub(super) fn create_guides(w: &mut Work<'_>, page: &str, rows: u32, columns: u3
                 (n.start..n.end, format!("{open}>\n{text}{page_ind}</Page>"))
             }
             None => {
-                let line = s.t[..n.close_start].rfind('\n').map_or(n.close_start, |k| k + 1);
+                let line = line_start(&s.t, n.close_start);
                 (line..line, text)
             }
         });
@@ -298,7 +298,7 @@ pub(super) fn new_guide(w: &mut Work<'_>, at: At<'_>, spread: bool, layer: Optio
     let (host, own, index) = if spread { (s.spread_guide_host(&ruler, page, at.horizontal, at.at), None, 0) } else { (page, Some(page), s.side(page)) };
     let location = s.location(&ruler, page, own, at.horizontal, at.at);
     let (threshold, color) = guide_options::defaults(w)?;
-    let id = w.new_id();
+    let id = w.new_id()?;
     let (t, n) = (&s.t, &s.ix.nodes[host]);
     let page_ind = indent_before(t, n.start).to_owned();
     let ind = format!("{page_ind}\t");
@@ -310,11 +310,11 @@ pub(super) fn new_guide(w: &mut Work<'_>, at: At<'_>, spread: bool, layer: Optio
         (n.start..n.end, format!("{open}>\n{el}{page_ind}</Page>"))
     } else if let Some(g) = s.ix.children(host).iter().copied().find(|&c| s.ix.local(t, c) == "Guide") {
         // the file lists a page's guides newest first (two guides on one page, measured on a page and on a parent): in front of the first
-        let line = t[..s.ix.nodes[g].start].rfind('\n').map_or(s.ix.nodes[g].start, |k| k + 1);
+        let line = line_start(t, s.ix.nodes[g].start);
         (line..line, el)
     } else {
         // the last child of the page, right before its closing tag's indentation
-        let line = t[..n.close_start].rfind('\n').map_or(n.close_start, |k| k + 1);
+        let line = line_start(t, n.close_start);
         (line..line, el)
     };
     w.splice(&s.part, vec![edit])

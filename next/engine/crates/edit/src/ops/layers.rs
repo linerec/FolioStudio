@@ -114,7 +114,7 @@ pub(super) fn new_layer(w: &mut Work<'_>, name: Option<&str>, color: Option<&str
         None => (nodes.len() + 1..).map(|k| format!("Layer {k}")).find(|n| !names.contains(n)).unwrap(),
     };
     let color = color.unwrap_or(COLORS[nodes.len() % COLORS.len()]);
-    let id = w.new_id();
+    let id = w.new_id()?;
     let ind = indent_before(&t, ix.nodes[reference].start).to_owned();
     let el = format!(
         "\n{ind}<Layer Self=\"{id}\" Name=\"{}\" Visible=\"true\" Locked=\"false\" IgnoreWrap=\"false\" ShowGuides=\"true\" LockGuides=\"false\" UI=\"true\" Expendable=\"true\" Printable=\"true\">\n{ind}\t<Properties>\n{ind}\t\t<LayerColor type=\"enumeration\">{}</LayerColor>\n{ind}\t</Properties>\n{ind}</Layer>",
@@ -278,7 +278,7 @@ pub(super) fn duplicate_layer(w: &mut Work<'_>, id: &str) -> Result<(), EditErro
     let names: HashSet<String> = nodes.iter().filter_map(|&i| ix.value(&t, i, "Name")).collect();
     let base = format!("{} copy", ix.value(&t, me, "Name").unwrap_or_default());
     let name = std::iter::once(base.clone()).chain((2..).map(|k| format!("{base} {k}"))).find(|n| !names.contains(n)).unwrap();
-    let new_layer = w.new_id();
+    let new_layer = w.new_id()?;
     let mut el = t[ix.nodes[me].start..ix.nodes[me].end].to_owned();
     let ex = Index::scan(&el).map_err(|e| EditError::new("xml", e))?;
     let mut e = vec![attr_edit(&ex, &el, 0, "Self", &new_layer), attr_edit(&ex, &el, 0, "Name", &name)];
@@ -315,7 +315,7 @@ pub(super) fn duplicate_layer(w: &mut Work<'_>, id: &str) -> Result<(), EditErro
     let mut map: Vec<(String, String)> = Vec::new();
     for k in 0..cx.nodes.len() {
         if let Some(s) = cx.attr(&wrapper, k, "Self") {
-            map.push((s.to_owned(), w.new_id()));
+            map.push((s.to_owned(), w.new_id()?));
         }
     }
     let mut edits: Vec<(std::ops::Range<usize>, String)> = Vec::new();

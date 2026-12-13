@@ -21,6 +21,10 @@ fn renamed_file_reports_every_placement_even_when_the_copy_fails() {
     let inp = f.inputs();
     let options = opts();
     let plan = plan(&inp, &options, true).unwrap();
+    assert_eq!(plan.counts()["links"], json!({
+        "placed": 9, "files": 3, "found": 6, "modified": 0, "missing": 1, "ambiguous": 1,
+        "embedded": 1, "renamed": 1, "sameContent": 1, "bytes": 10013, "rgb": 0, "lowRes": 0, "nested": 0
+    }));
     std::fs::remove_file(&source).unwrap();
     let dest = f.out.join("pkg");
     let out = run(&plan, &inp, &options, &dest, None, &quiet, &AtomicBool::new(false)).unwrap();
@@ -39,6 +43,33 @@ fn renamed_file_reports_every_placement_even_when_the_copy_fails() {
         "ambiguous": 1, "embedded": 1, "renamed": 1, "sameContent": 1, "failed": 1,
         "bytes": 10013, "collected": true
     }));
+}
+
+#[test]
+fn disabling_link_collection_keeps_placement_counts_in_both_summaries() {
+    let mut f = fixture("no-link-collection");
+    f.links.links[0].modified = Some(folio_links::Modified {
+        recorded_size: Some(10), actual_size: 5000, recorded_mtime_unix: None, actual_mtime_unix: None,
+        size_differs: true, time_differs: false,
+    });
+    place_on(&mut f, "g1", 0, 299.0);
+    let inp = f.inputs();
+    let options = Options { links: false, ..opts() };
+    let plan = plan(&inp, &options, false).unwrap();
+    let out = run(&plan, &inp, &options, &f.out.join("pkg"), None, &quiet, &AtomicBool::new(false)).unwrap();
+    let preview = &plan.counts()["links"];
+    let report = &out.report["links"]["summary"];
+    for (key, expected) in [
+        ("placed", 8), ("found", 4), ("modified", 1), ("missing", 1), ("ambiguous", 1), ("embedded", 1),
+        ("files", 0), ("bytes", 0), ("renamed", 0), ("sameContent", 0),
+    ] {
+        assert_eq!(preview[key], expected, "preview {key}");
+        assert_eq!(report[key], expected, "report {key}");
+    }
+    assert_eq!(preview["lowRes"], 1);
+    assert_eq!(report["collected"], false);
+    assert_eq!(report["copied"], 0);
+    assert_eq!(report["failed"], 0);
 }
 
 #[test]

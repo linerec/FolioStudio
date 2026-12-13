@@ -1,4 +1,5 @@
 import { t as tr } from '../../i18n';
+import { openIssueDialog } from '../../features/project/issue';
 import { openNewProject, documentPath } from '../../project';
 import type { ExplorerActions } from '../../ui/sidebar';
 import type { AppLayoutContext } from '../../App';
@@ -30,7 +31,9 @@ export function createExplorerActions({
     importDoc: async (file) => { const f = file ?? (await window.folio.openDialog()); if (f) setImportSource(f); },
     reveal: (file) => void window.folio.reveal(file),
     refresh: () => { if (projectRoot) void loadProject(projectRoot); },
+    openAssets: () => commands['panel.projectAssets'].run?.(),
     newDocument: () => newDocument(),
+    newIssue: source => { if (projectRoot) openIssueDialog(projectRoot, source, flash); },
     newBook: (folder) => { if (projectRoot) void window.folio.request({ cmd: 'openDialog', dialog: 'newBook', values: { project: projectRoot, folder, book: '', fileName: tr('책 1') + '.foliobook' } }); },
     newLibrary: (folder) => { if (projectRoot) void window.folio.request({ cmd: 'openDialog', dialog: 'newLibrary', values: { project: projectRoot, folder, library: '', sort: 'newest', fileName: tr('라이브러리') + '.foliolibrary' } }); },
     newFolder: async (folder, name) => {

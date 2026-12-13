@@ -31,13 +31,22 @@ use std::time::Instant;
 /// The `.folio` side of an open document.
 pub struct FolioSession {
     pub opened: Opened,
-    pub lock: Mutex<Option<LockGuard>>,
+    pub lock: Arc<Mutex<Option<LockGuard>>>,
+    pub recovery: Mutex<crate::recovery::State>,
+    pub working: crate::recovery::Working,
+    pub history: Mutex<crate::version_history::CaptureCache>,
     /// Who holds the lock when this session is read-only.
     pub holder: Mutex<Option<(LockInfo, Option<i64>, bool)>>,
     pub replaced: Option<LockInfo>,
+    pub(crate) previews: Mutex<crate::version_history::Previews>,
+    pub(crate) preview_files: Option<crate::version_history::PrivateProject>,
 }
 
 impl FolioSession {
+    pub fn package(&self) -> &Path {
+        &self.working.path
+    }
+
     pub fn read_only(&self) -> bool {
         self.lock.lock().expect("shared state must remain unpoisoned after each operation").is_none()
     }
@@ -45,8 +54,9 @@ impl FolioSession {
     pub fn lock_json(&self) -> Value {
         let read_only = self.read_only();
         match &*self.holder.lock().expect("shared state must remain unpoisoned after each operation") {
-            Some((h, age, same)) if read_only => json!({"readOnly": true, "user": h.user, "machine": h.machine, "time": h.time, "ageSecs": age, "sameMachine": same, "pid": h.pid}),
-            _ if read_only => json!({"readOnly": true, "user": "", "machine": "", "time": "", "ageSecs": null, "sameMachine": false, "pid": 0}),
+            Some((h, _, same)) if read_only => json!({"readOnly": true,
+                "reason": if h.session.is_empty() && h.time.is_empty() { "unavailable" } else { "held" }, "user": h.user, "machine": h.machine, "time": h.time, "ageSecs": folio_project::util::parse_rfc3339(&h.time).map(|t| (folio_project::util::now_secs() - t).max(0)), "sameMachine": same, "pid": h.pid}),
+            _ if read_only => json!({"readOnly": true, "reason": "unavailable", "user": "", "machine": "", "time": "", "ageSecs": null, "sameMachine": false, "pid": 0}),
             _ => json!({"readOnly": false, "replacedStale": self.replaced.as_ref().map(|r| json!({"user": r.user, "machine": r.machine, "time": r.time}))}),
         }
     }
@@ -67,10 +77,23 @@ impl FolioSession {
 }
 
 /// Resolves the project references and locks an open `.folio`.
-pub fn open_folio(path: &Path) -> Result<FolioSession, String> {
-    let opened = folio_project::open::resolve(path).map_err(|e| e.to_string())?;
+pub fn open_folio(path: &Path, previous: Option<&FolioSession>) -> Result<FolioSession, String> {
+    let working = crate::recovery::Working::original(path).map_err(|e| e.to_string())?;
+    let (hash, bytes) = folio_project::hash::sha256_file(&working.path).map_err(|e| e.to_string())?;
+    let opened = folio_project::open::resolve_interactive_from(path, &working.path).map_err(|e| e.to_string())?;
+    open_resolved(opened, working, Some(hash), Some(bytes), previous)
+}
+
+pub fn open_resolved(opened: Opened, working: crate::recovery::Working, hash: Option<String>, bytes: Option<u64>, previous: Option<&FolioSession>) -> Result<FolioSession, String> {
+    let recovery = Mutex::new(crate::recovery::State::open(hash, bytes));
+    if let Some(old) = previous.filter(|old| old.opened.file == opened.file && old.opened.manifest.id == opened.manifest.id && crate::recovery::owns(old)) {
+        return Ok(FolioSession { opened, lock: old.lock.clone(), holder: Mutex::new(None), replaced: None, recovery, working, history: Default::default(), previews: Default::default(), preview_files: None });
+    }
     let (guard, holder, replaced) = match lock::acquire(&opened.project.root, &opened.manifest.id, opened.rel.as_str()) {
-        Ok(Acquired::Held { guard, replaced }) => (Some(guard), None, replaced),
+        Ok(Acquired::Held { guard, replaced }) => {
+            crate::recovery::clear_abandoned(opened.project.id(), &opened.manifest.id);
+            (Some(guard), None, replaced)
+        }
         Ok(Acquired::HeldBy { info, age_secs, same_machine }) => (None, Some((info, age_secs, same_machine)), None),
         Err(e) => {
             // a read-only share: open read-only, saying why
@@ -78,11 +101,12 @@ pub fn open_folio(path: &Path) -> Result<FolioSession, String> {
             (None, Some((info, None, false)), None)
         }
     };
-    Ok(FolioSession { opened, lock: Mutex::new(guard), holder: Mutex::new(holder), replaced })
+    Ok(FolioSession { opened, lock: Arc::new(Mutex::new(guard)), holder: Mutex::new(holder), replaced, recovery, working, history: Default::default(), previews: Default::default(), preview_files: None })
 }
 
 /// Font folders of a project (`fonts/` by default).
 pub fn project_font_dirs(s: &FolioSession) -> Vec<PathBuf> {
+    if let Some(private) = &s.preview_files { return private.font_dirs.clone(); }
     let p = &s.opened.project;
     let dir = p.root.join(&p.file.settings.fonts_folder);
     let dir = folio_links::uri::resolve_native(&dir).unwrap_or(dir);
@@ -299,6 +323,7 @@ fn prepare(req: &Value, fonts: &folio_text::FontStore, cancel: &AtomicBool, prog
             doc: &doc,
             fonts,
             links: &links,
+            allow_named_locations: inside.is_none(),
             resolve_uri: &resolve,
         };
         import::plan(&project, &document, &p)
@@ -539,6 +564,7 @@ pub fn import_command(req: &Value, out: &Out, pool: &Fonts) -> Value {
             doc: &p.doc,
             fonts,
             links: &p.links,
+            allow_named_locations: p.inside.is_none(),
             resolve_uri: &resolve,
         };
         import::run(&p.project, &prep, &p.plan, report_extra, &flag, &|pr| {
@@ -565,15 +591,9 @@ pub(crate) fn folio_of(s: &Session) -> Result<&FolioSession, Value> {
     s.folio.as_deref().ok_or_else(|| json!({"ok": false, "code": "notFolio", "error": "열린 문서가 .folio가 아닙니다 (INDD·IDML은 먼저 프로젝트로 가져오세요)"}))
 }
 
-/// `save`: the open `.folio` written again atomically (moved references healed, pins and
-/// time refreshed). The IDML parts are kept as they are.
-pub fn save(s: &Session) -> Value {
-    let f = match folio_of(s) {
-        Ok(f) => f,
-        Err(e) => return e,
-    };
+pub(crate) fn writable(f: &FolioSession) -> Result<(), Value> {
     if f.read_only() {
-        return json!({"ok": false, "code": "readOnly", "error": "다른 사용자가 이 문서를 열고 있어 읽기 전용입니다. 저장할 수 없습니다."});
+        return Err(json!({"ok": false, "code": "readOnly", "error": "다른 사용자가 이 문서를 열고 있어 읽기 전용입니다. 저장할 수 없습니다."}));
     }
     // someone may have taken the lock over explicitly since: then this session is read-only
     let lost = {
@@ -594,9 +614,65 @@ pub fn save(s: &Session) -> Value {
             let same = h.machine.eq_ignore_ascii_case(&lock::machine_name());
             *f.holder.lock().expect("shared state must remain unpoisoned after each operation") = Some((h, age, same));
         }
-        return json!({"ok": false, "code": "lockLost", "error": "다른 사용자가 잠금을 가져갔습니다. 이 창은 이제 읽기 전용이며 저장하지 않았습니다.", "lock": f.lock_json()});
+        return Err(json!({"ok": false, "code": "lockLost", "error": "다른 사용자가 잠금을 가져갔습니다. 이 창은 이제 읽기 전용이며 저장하지 않았습니다.", "lock": f.lock_json()}));
     }
-    write_to(s, f, &f.opened.file, None, None)
+    Ok(())
+}
+
+/// `save`: the open `.folio` written again atomically (moved references healed, pins and
+/// time refreshed). The IDML parts are kept as they are.
+pub fn save(req: &Value, s: &Session) -> Value {
+    save_prepared(req,s,None)
+}
+
+pub(crate) fn save_prepared(req: &Value, s: &Session, package: Option<&PreparedPackage>) -> Value {
+    let f = match folio_of(s) {
+        Ok(f) => f,
+        Err(e) => return e,
+    };
+    if let Err(reply) = writable(f) { return reply; }
+    if f.opened.project.root.join(".folio/collab").is_dir()
+        && (req.get("expectedHash").is_some() || crate::disk_change::shared::pending_file(f).is_ok_and(|p| p.exists())) {
+        let state = disk_state(&json!({}), s);
+        if state["ok"] != true { return state; }
+        if !state["change"]["externalVersion"].is_null() { return state["change"].clone(); }
+    }
+    let mut status = f.recovery.lock().unwrap();
+    let expected = match crate::disk_change::expected(req, status.hash.as_deref()) {
+        Ok(value) => value, Err(reply) => return reply,
+    };
+    let mut fingerprint = None;
+    let mut conflict = None;
+    let mut check = |stage: &Path, digest| {
+        fingerprint = Some(match digest {
+            Some(value) => value,
+            None => folio_project::hash::sha256_file(stage)?,
+        });
+        check_destination(&f.opened.file, expected, &mut conflict)?;
+        if let Err(reply) = writable(f) {
+            conflict = Some(reply);
+            return Err(std::io::Error::other("lockLost"));
+        }
+        Ok(())
+    };
+    let hash_stage = crate::preview_profile::reuse_save_handle();
+    let result = match package {
+        Some(p) => write_prepared(s, f, &f.opened.file, None, p, hash_stage, &mut check),
+        None => write_checked(s, f, &f.opened.file, None, None, hash_stage, &mut check),
+    };
+    if let Some(reply) = conflict {
+        drop(status);
+        if reply["code"] == "documentChangedOnDisk" && f.opened.project.root.join(".folio/collab").is_dir() {
+            let state = disk_state(&json!({}), s);
+            if state["ok"] != true { return state; }
+            if !state["change"].is_null() { return state["change"].clone(); }
+        }
+        return reply;
+    }
+    if result["ok"] == true && status.saved(f, fingerprint.expect("published file was hashed")).is_err() {
+        return json!({"ok": false, "code": "recoveryCleanup", "saved": true, "error": "문서는 저장했지만 복구본을 지우지 못했습니다."});
+    }
+    result
 }
 
 /// File ▸ Save a Copy: the document as it is now (edits included) written to another `.folio`
@@ -615,20 +691,36 @@ pub fn save_copy(req: &Value, s: &Session) -> Value {
         return json!({"ok": false, "code": "invalid", "error": "사본은 .folio 파일로 저장합니다"});
     }
     let root = &f.opened.project.root;
-    if let Err(e) = folio_project::paths::relative_to(&root.to_string_lossy(), &target.to_string_lossy()) {
+    let checked = folio_project::paths::relative_to(&root.to_string_lossy(), &target.to_string_lossy())
+        .map_err(|e| e.to_string())
+        .and_then(|rel| folio_project::paths::checked_project_path(root, rel.as_str()));
+    if let Err(e) = checked {
         return json!({"ok": false, "code": "outsideProject", "error": format!("사본은 이 프로젝트 폴더 안에 저장합니다 ({e})")});
     }
     let same = |a: &Path, b: &Path| a.canonicalize().ok().zip(b.canonicalize().ok()).is_some_and(|(a, b)| a == b) || a == b;
     if same(&target, &f.opened.file) {
         return json!({"ok": false, "code": "invalid", "error": "문서 자신의 파일에는 사본을 쓰지 않습니다 (저장을 쓰세요)"});
     }
-    if target.exists()
-        && let Ok((m, _)) = format::read_manifest(&target)
-        && lock::holder(root, &m.id).is_some_and(|h| !lock::is_stale(&h))
-    {
-        return json!({"ok": false, "code": "locked", "error": "그 문서는 누군가 열고 있어 덮어쓸 수 없습니다"});
-    }
-    write_to(s, f, &target, Some(folio_project::util::uuid_v4()), None)
+    let locked = || {
+        target.exists() && format::read_manifest(&target).is_ok_and(|(m, _)|
+            lock::holder(root, &m.id).is_some_and(|h| !lock::is_stale(&h)))
+    };
+    let lock_error = || json!({"ok": false, "code": "locked", "error": "그 문서는 누군가 열고 있어 덮어쓸 수 없습니다"});
+    if locked() { return lock_error(); }
+    let expected = match crate::disk_change::expected(req, None) {
+        Ok(value) => value, Err(reply) => return reply,
+    };
+    let mut conflict = None;
+    let reply = write_checked(s, f, &target, Some(folio_project::util::uuid_v4()), None, false,
+        &mut |_, _| {
+            check_destination(&target, expected, &mut conflict)?;
+            if locked() {
+                conflict = Some(lock_error());
+                return Err(std::io::Error::other("locked"));
+            }
+            Ok(())
+        });
+    conflict.unwrap_or(reply)
 }
 
 /// Writes the open document, edits included, to `target` atomically (moved references healed,
@@ -637,8 +729,66 @@ pub fn save_copy(req: &Value, s: &Session) -> Value {
 /// the copy's own, with the stories to compose afresh.
 pub(crate) type Merged = (BTreeMap<String, Option<String>>, BTreeSet<String>, Vec<format::Reference>);
 
+fn check_destination(path: &Path, expected: Option<&str>, conflict: &mut Option<Value>) -> std::io::Result<()> {
+    *conflict = crate::disk_change::inspect(path, expected)?;
+    if conflict.is_some() { return Err(std::io::Error::other("documentChangedOnDisk")); }
+    Ok(())
+}
+
+pub fn disk_state(req: &Value, s: &Session) -> Value {
+    let f = match folio_of(s) { Ok(f) => f, Err(e) => return e };
+    let state = f.recovery.lock().unwrap();
+    if req["light"] == true && !f.opened.project.root.join(".folio/collab").is_dir()
+        && let Some(bytes) = state.bytes.filter(|n| *n >= 16 * 1024 * 1024)
+        && std::fs::metadata(&f.opened.file).is_ok_and(|m| m.len() == bytes)
+    {
+        return json!({"ok":true, "type":"documentDiskState", "change":null, "deferred":true});
+    }
+    let base = state.hash.clone();
+    drop(state);
+    match crate::disk_change::inspect(&f.opened.file, base.as_deref())
+        .and_then(|change| crate::disk_change::shared::inspect(s, f, base.as_deref(), change)) {
+        Ok(change) => json!({"ok":true, "type":"documentDiskState", "change":change}),
+        Err(e) => json!({"ok":false, "code":"io", "error":e.to_string()}),
+    }
+}
+
 pub(crate) fn write_to(s: &Session, f: &FolioSession, target: &Path, new_id: Option<String>, merged: Option<Merged>) -> Value {
-    let t = Instant::now();
+    let mut conflict = None;
+    let reply = write_checked(s, f, target, new_id, merged, false, &mut |_, _| check_destination(target, None, &mut conflict));
+    conflict.unwrap_or(reply)
+}
+
+pub(crate) struct PreparedPackage {
+    pub manifest: format::DocManifest,
+    pub changes: BTreeMap<String, Option<String>>,
+    pub saved_lines: Option<Vec<u8>>,
+    pub report: Option<Vec<u8>>,
+    pub revisions: BTreeMap<String, u64>,
+    pub known: BTreeMap<String, folio_history::Hash>,
+    pub edit_lock_us: u128,
+    pub saved_rev: Option<u64>,
+    healed: usize,
+}
+
+pub(crate) fn prepare_package(s: &Session, f: &FolioSession, target: &Path, new_id: Option<&String>, merged: Option<Merged>) -> Result<PreparedPackage, Value> {
+    collect_package(s, f, target, new_id, merged, None)
+}
+
+pub(crate) fn prepare_history(s: &Session, f: &FolioSession) -> Result<PreparedPackage, Value> {
+    let (known, saved) = {
+        let cache = f.history.lock().unwrap_or_else(|e| e.into_inner());
+        (cache.changed.clone(), cache.last_saved.clone().unwrap_or_else(|| f.opened.manifest.saved.clone()))
+    };
+    let mut package = collect_package(s, f, &f.opened.file, None, None, Some(&known))?;
+    // Reading or naming a version does not save the open document.
+    package.manifest.saved = saved;
+    Ok(package)
+}
+
+fn collect_package(s: &Session, f: &FolioSession, target: &Path, new_id: Option<&String>, merged: Option<Merged>,
+    cached: Option<&BTreeMap<String, (u64, folio_history::Hash)>>) -> Result<PreparedPackage, Value>
+{
     let o = &f.opened;
     let mut m = o.manifest.clone();
     let mut healed = 0;
@@ -672,7 +822,7 @@ pub(crate) fn write_to(s: &Session, f: &FolioSession, target: &Path, new_id: Opt
     }
     m.saved = folio_project::util::now_rfc3339();
     m.engine = env!("CARGO_PKG_VERSION").into();
-    if let Some(id) = &new_id {
+    if let Some(id) = new_id {
         m.id = id.clone();
         m.created = m.saved.clone();
     }
@@ -681,14 +831,38 @@ pub(crate) fn write_to(s: &Session, f: &FolioSession, target: &Path, new_id: Opt
     // the revision these parts are, taken with them: an edit made while the file is written
     // stays unsaved
     let mut saved_rev = None;
+    let mut revisions = BTreeMap::new();
+    let mut known = BTreeMap::new();
+    let mut edit_lock_us = 0;
+    let mut restored = None;
     let (mut changes, mut recompose) = match &s.edit {
         Some(shared) => {
             let es = match crate::edit::lock_for_change(shared) {
                 Ok(es) => es,
-                Err(refusal) => return refusal,
+                Err(refusal) => return Err(refusal),
             };
+            if target != o.file && new_id.is_none() && es.editor.preview_label().is_some() {
+                return Err(json!({"ok": false, "code": "preview"}));
+            }
+            let started = Instant::now();
+            if let Some(source) = es.restored.active() {
+                let identity = (m.id, m.created, m.saved, m.engine);
+                m = source.manifest.clone();
+                (m.id, m.created, m.saved, m.engine) = identity;
+                restored = Some(source);
+            }
             saved_rev = Some(es.editor.version());
-            let mut changes = crate::edit::part_changes(&es);
+            revisions.clone_from(es.editor.part_revs());
+            let mut changes = crate::edit::part_changes_if(&es, |name| {
+                if es.graphics.as_ref().is_none_or(|g| g.labels.is_empty())
+                    && let Some((revision, hash)) = cached.and_then(|c| c.get(name))
+                    && revisions.get(name) == Some(revision)
+                {
+                    known.insert(name.to_owned(), hash.clone());
+                    return false;
+                }
+                true
+            });
             if let Some(g) = &es.graphics {
                 m.graphics = g.synced.clone();
                 for r in &g.references {
@@ -699,39 +873,62 @@ pub(crate) fn write_to(s: &Session, f: &FolioSession, target: &Path, new_id: Opt
                         let Some(t) = text else { continue };
                         let mut edits = folio_project::idmlparts::Edits { labels: g.labels.clone(), ..Default::default() };
                         if let (Some(out), _) = folio_project::idmlparts::rewrite(name, t, &mut edits) {
+                            revisions.remove(name);
                             *t = out;
                         }
                     }
                 }
             }
-            (changes, es.editor.recompose().clone())
+            let result = (changes, es.editor.recompose().clone());
+            edit_lock_us = started.elapsed().as_micros();
+            result
         }
         None => Default::default(),
     };
     if let Some((extra, stories, references)) = merged {
+        for key in extra.keys() { revisions.remove(key); }
         changes.extend(extra);
         recompose.extend(stories);
         for r in references {
             if !m.references.iter().any(|old| old.id == r.id) { m.references.push(r); }
         }
     }
-    let saved_lines = m
+    let saved_lines = if let Some(source) = &restored { source.lines.clone() } else { m
         .saved_lines
         .as_ref()
-        .and_then(|p| format::read_part(&o.file, &p.part).ok().flatten())
+        .and_then(|p| format::read_part(f.package(), &p.part).ok().flatten()) }
         .map(|b| crate::edit::filter_saved_lines(&b, &recompose));
-    let report = m.import_report.as_ref().and_then(|p| format::read_part(&o.file, &p.part).ok().flatten());
+    let report = if let Some(source) = restored { source.report.clone() } else { m.import_report.as_ref().and_then(|p| format::read_part(f.package(), &p.part).ok().flatten()) };
+    Ok(PreparedPackage { manifest: m, changes, saved_lines, report, revisions, saved_rev, healed, known, edit_lock_us })
+}
+
+fn write_checked(s: &Session, f: &FolioSession, target: &Path, new_id: Option<String>, merged: Option<Merged>,
+                 hash_stage: bool, before_publish: &mut dyn FnMut(&Path, Option<(String, u64)>) -> std::io::Result<()>) -> Value {
+    let prepared = match prepare_package(s, f, target, new_id.as_ref(), merged) {
+        Ok(p) => p, Err(reply) => return reply,
+    };
+    write_prepared(s, f, target, new_id, &prepared, hash_stage, before_publish)
+}
+
+pub(crate) fn copy_designmap(text: String, id: &str, project: &str) -> String {
+    let label = json!({"id":id,"project":project,"format":format::VERSION}).to_string();
+    let mut edits = folio_project::idmlparts::Edits { document_labels: vec![(format::LABEL_DOCUMENT.into(),label)], ..Default::default() };
+    folio_project::idmlparts::rewrite("designmap.xml",&text,&mut edits).0.unwrap_or(text)
+}
+
+pub(crate) fn write_prepared(s: &Session, f: &FolioSession, target: &Path, new_id: Option<String>, prepared: &PreparedPackage, hash_stage: bool, before_publish: &mut dyn FnMut(&Path, Option<(String, u64)>) -> std::io::Result<()>) -> Value {
+    let t = Instant::now();
+    let PreparedPackage { manifest: m, changes, saved_lines, report, saved_rev, healed, .. } = prepared;
+    let saved_rev = *saved_rev;
+    let o = &f.opened;
     // a copy: the designmap's `folio.document` label names the copy's id
-    let label = new_id.as_ref().map(|id| json!({"id": id, "project": o.project.id(), "format": format::VERSION}).to_string());
     let mut action = |name: &str, read: &mut dyn FnMut() -> std::io::Result<String>| {
-        if let Some(label) = &label && name == "designmap.xml" {
+        if let Some(id) = &new_id && name == "designmap.xml" {
             let text = match changes.get(name) {
                 Some(Some(text)) => text.clone(),
                 _ => read()?,
             };
-            let mut edits = folio_project::idmlparts::Edits { document_labels: vec![(format::LABEL_DOCUMENT.into(), label.clone())], ..Default::default() };
-            let (out, _) = folio_project::idmlparts::rewrite(name, &text, &mut edits);
-            return Ok(format::PartAction::Replace(out.unwrap_or(text)));
+            return Ok(format::PartAction::Replace(copy_designmap(text,id,o.project.id())));
         }
         Ok(match changes.get(name) {
             Some(Some(text)) => format::PartAction::Replace(text.clone()),
@@ -740,14 +937,23 @@ pub(crate) fn write_to(s: &Session, f: &FolioSession, target: &Path, new_id: Opt
         })
     };
     let added: Vec<_> = changes.iter().filter_map(|(name, value)| value.as_deref().map(|t| (name.as_str(), t))).collect();
-    match format::write_folio_with_parts(target, &o.file, &mut action, &m, saved_lines.as_deref(), report.as_deref(), &added) {
+    match format::write_folio_with_fingerprint(target, f.package(), &mut action, &m, saved_lines.as_deref(), report.as_deref(), &added, hash_stage, before_publish) {
         Ok(bytes) => {
-            if new_id.is_none()
+            if new_id.is_none() && target == o.file
                 && let Some(shared) = &s.edit
             {
                 crate::edit::mark_saved(shared, saved_rev);
             }
-            json!({"ok": true, "type": if new_id.is_some() { "savedCopy" } else { "saved" }, "path": target.display().to_string(), "bytes": bytes, "healed": healed, "parts": changes.len(), "ms": t.elapsed().as_secs_f64() * 1000.0})
+            let current = s.edit.as_ref().is_none_or(|shared| {
+                let es = shared.lock().unwrap_or_else(|p| p.into_inner());
+                Some(es.editor.version()) == saved_rev
+            });
+            let mut reply = json!({"ok": true, "type": if new_id.is_some() { "savedCopy" } else { "saved" }, "current": current, "revision": saved_rev, "path": target.display().to_string(), "bytes": bytes, "healed": healed, "parts": changes.len(), "ms": t.elapsed().as_secs_f64() * 1000.0});
+            if new_id.is_none() && target == o.file {
+                f.history.lock().unwrap_or_else(|e| e.into_inner()).last_saved = Some(m.saved.clone());
+                reply["history"] = crate::version_history::record(s, f, &prepared, folio_history::VersionKind::Save, "", "");
+            }
+            reply
         }
         Err(e) => json!({"ok": false, "code": "io", "error": e.to_string()}),
     }
@@ -814,13 +1020,13 @@ pub fn lock_override(s: &Session) -> Value {
         Err(e) => return e,
     };
     if !f.read_only() {
-        return json!({"ok": true, "type": "lock", "lock": f.lock_json()});
+        return json!({"ok": true, "type": "lock", "editable": s.edit.is_some(), "lock": f.lock_json()});
     }
     match lock::take_over(&f.opened.project.root, &f.opened.manifest.id, f.opened.rel.as_str()) {
         Ok((guard, previous)) => {
             *f.lock.lock().expect("shared state must remain unpoisoned after each operation") = Some(guard);
             *f.holder.lock().expect("shared state must remain unpoisoned after each operation") = None;
-            json!({"ok": true, "type": "lock", "lock": f.lock_json(), "previous": previous})
+            json!({"ok": true, "type": "lock", "editable": s.edit.is_some(), "lock": f.lock_json(), "previous": previous})
         }
         Err(e) => json!({"ok": false, "code": "io", "error": e.to_string()}),
     }

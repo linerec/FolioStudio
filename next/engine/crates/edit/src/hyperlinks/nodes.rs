@@ -7,7 +7,7 @@ pub(super) fn wrap(w: &mut Work<'_>, owner: &str, start: usize, end: usize, open
     let (p,ix,i)=w.find(&story)?;let t=w.text(&p)?;
     let mut at=0;let mut chosen=None;
     scan(t,&ix,i,&mut at,start,end,&mut chosen)?;
-    let (node,a,b)=chosen.ok_or_else(||EditError::new("unsupported","select one continuous text range without nested objects"))?;
+    let (node,a,b)=chosen.ok_or_else(||EditError::new("unsupported","링크 위치를 지정하려면 중간에 다른 개체가 없는 연속된 글자 범위가 필요합니다."))?;
     let n=&ix.nodes[node];
     let raw=&t[n.open_end..n.close_start];
     let inside=replacement.map(esc).unwrap_or_else(||raw[a..b].to_owned());
@@ -50,7 +50,7 @@ pub(super) fn split(w: &mut Work<'_>, owner: &str, at: usize, make: &mut dyn FnM
     let (p,ix,i)=w.find(&story)?;let t=w.text(&p)?.to_owned();
     let mut seen=0;let mut chosen=None;
     scan(&t,&ix,i,&mut seen,at,at,&mut chosen)?;
-    let (node,a,_)=chosen.ok_or_else(||EditError::new("unsupported","select one continuous text range without nested objects"))?;
+    let (node,a,_)=chosen.ok_or_else(||EditError::new("unsupported","링크 위치를 지정하려면 중간에 다른 개체가 없는 연속된 글자 범위가 필요합니다."))?;
     let n=&ix.nodes[node];
     let range=n.parent.filter(|&r|ix.local(&t,r)=="CharacterStyleRange").ok_or_else(||EditError::new("unsupported","the insertion point is not in a plain character range"))?;
     let r=&ix.nodes[range];

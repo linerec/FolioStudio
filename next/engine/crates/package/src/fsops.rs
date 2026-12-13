@@ -72,6 +72,15 @@ pub fn lower_thread_priority() {
     unsafe {
         win::SetThreadPriority(win::GetCurrentThread(), win::THREAD_PRIORITY_BELOW_NORMAL);
     }
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    unsafe {
+        // Linux applies nice to the calling thread.
+        libc::nice(10);
+    }
+    #[cfg(target_vendor = "apple")]
+    unsafe {
+        libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_UTILITY, 0);
+    }
 }
 
 /// Bytes the caller may still write on the volume holding `dir`.

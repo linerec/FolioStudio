@@ -17,6 +17,10 @@ pub struct Plan {
     pub render_workers: usize,
     pub pdf_reuse_image_rows: bool,
     pub pdf_reuse_inline_items: bool,
+    pub save_reuse_handle: bool,
+    pub reuse_asset_hash_buffer: bool,
+    pub reuse_asset_directory: bool,
+    pub asset_hash_workers: usize,
     pub budget_mb: Option<u64>,
     pub reason: &'static str,
 }
@@ -36,6 +40,10 @@ pub fn select(hw: &Hardware, opts: &Options, auto_validated: bool) -> Plan {
             render_workers: legacy,
             pdf_reuse_image_rows: !opts.accel_off,
             pdf_reuse_inline_items: !opts.accel_off,
+            save_reuse_handle: false,
+            reuse_asset_hash_buffer: false,
+            reuse_asset_directory: false,
+            asset_hash_workers: 1,
             budget_mb: None,
             reason: if opts.accel_off {
                 "accel-off"
@@ -69,11 +77,17 @@ pub fn select(hw: &Hardware, opts: &Options, auto_validated: bool) -> Plan {
         .min((budget / 64) as usize)
         .min(opts.threads.unwrap_or(usize::MAX))
         .max(1);
+    let reuse_asset_hash_buffer = hw.ram_mb.is_some_and(|mb| mb > 0)
+        && (auto_validated || matches!(requested, "low" | "standard" | "high"));
     Plan {
         profile,
         render_workers,
         pdf_reuse_image_rows: true,
         pdf_reuse_inline_items: true,
+        save_reuse_handle: auto_validated,
+        reuse_asset_hash_buffer,
+        reuse_asset_directory: reuse_asset_hash_buffer,
+        asset_hash_workers: if reuse_asset_hash_buffer { render_workers } else { 1 },
         budget_mb: Some(budget),
         reason,
     }
@@ -107,6 +121,20 @@ mod tests {
         assert_eq!(select(&hw, &opts, true).render_workers, 1);
     }
     #[test]
+    fn asset_readers_respect_hardware_platform_and_overrides() {
+        let hw = pc();
+        assert_eq!(select(&hw, &Options::default(), true).asset_hash_workers, 8);
+        assert_eq!(select(&Hardware::default(), &Options::default(), true).asset_hash_workers, 1);
+        assert_eq!(select(&hw, &Options::default(), false).asset_hash_workers, 1);
+        for opts in [
+            Options { threads: Some(1), ..Options::default() },
+            Options { mem_budget_mb: Some(64), ..Options::default() },
+            Options { accel_off: true, ..Options::default() },
+        ] {
+            assert_eq!(select(&hw, &opts, true).asset_hash_workers, 1);
+        }
+    }
+    #[test]
     fn missing_hardware_disable_and_unmeasured_platform() {
         let hw = Hardware::default();
         assert_eq!(select(&hw, &Options::default(), true).render_workers, 1);
@@ -117,6 +145,17 @@ mod tests {
         assert_eq!(select(&hw, &opts, true).render_workers, 4);
         assert!(!select(&hw, &opts, true).pdf_reuse_image_rows);
         assert!(!select(&hw, &opts, true).pdf_reuse_inline_items);
+        assert!(!select(&hw, &opts, true).save_reuse_handle);
+        assert!(!select(&pc(), &opts, true).reuse_asset_hash_buffer);
+        assert!(!select(&hw, &Options::default(), true).reuse_asset_hash_buffer);
+        assert!(!select(&pc(), &Options::default(), false).reuse_asset_hash_buffer);
+        assert!(select(&pc(), &Options::default(), true).reuse_asset_hash_buffer);
+        assert!(select(&pc(), &Options::default(), true).reuse_asset_directory);
+        assert!(!select(&pc(), &opts, true).reuse_asset_directory);
+        assert!(!select(&hw, &Options::default(), true).reuse_asset_directory);
+        assert!(!select(&pc(), &Options::default(), false).reuse_asset_directory);
+        assert!(!select(&pc(), &Options::default(), false).save_reuse_handle);
+        assert!(select(&pc(), &Options::default(), true).save_reuse_handle);
         assert!(select(&hw, &Options::default(), true).pdf_reuse_image_rows);
         assert!(select(&hw, &Options::default(), true).pdf_reuse_inline_items);
         assert_eq!(select(&pc(), &Options::default(), false).profile, "legacy");
@@ -125,5 +164,6 @@ mod tests {
             ..Options::default()
         };
         assert_eq!(select(&pc(), &low, false).render_workers, 1);
+        assert!(select(&pc(), &low, false).reuse_asset_hash_buffer);
     }
 }

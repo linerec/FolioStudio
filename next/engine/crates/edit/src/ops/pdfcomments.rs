@@ -55,12 +55,12 @@ pub(crate) fn import(w: &mut Work<'_>, path: &str, again: &bool, source: &Option
     for c in comments {
         let mut c = c.clone();
         if let Some(d) = c.destination.as_mut() {
-            d.id = w.new_id();
+            d.id = w.new_id()?;
             let group = match d.kind.as_str() { dm::PAGE => 0, dm::PAGE_ITEM => 1, dm::TEXT => 2, other => return Err(error(format!("unknown destination kind {other}"))) };
             blocks[group].push(dm::destination_xml(d));
         }
-        c.id = w.new_id();
-        for r in &mut c.replies { r.id = w.new_id(); }
+        c.id = w.new_id()?;
+        for r in &mut c.replies { r.id = w.new_id()?; }
         c.file = source.to_owned();
         if c.status.is_empty() { c.status = dm::OPEN.into(); }
         if c.kind.is_empty() { return Err(error("a comment needs its type")); }

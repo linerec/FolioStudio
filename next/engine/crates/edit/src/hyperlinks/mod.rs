@@ -51,7 +51,7 @@ fn key(w: &Work<'_>) -> Result<usize,EditError> {
 }
 fn add_link(w: &mut Work<'_>, name: &str, source: &str, dest: &str, key: usize) -> Result<String,EditError> {
     if name.trim().is_empty() || data(w)?.links.iter().any(|l|l.name==name) {return Err(invalid("hyperlink name must be unique and nonempty"));}
-    let id=w.new_id();
+    let id=w.new_id()?;
     append(w,&format!("<Hyperlink Self=\"{}\" Name=\"{}\" Source=\"{}\" Visible=\"false\" Highlight=\"None\" Width=\"Thin\" BorderStyle=\"Solid\" Hidden=\"false\" DestinationUniqueKey=\"{key}\"><Properties><BorderColor type=\"enumeration\">Black</BorderColor><Destination type=\"object\">{}</Destination></Properties></Hyperlink>",esc(&id),esc(name),esc(source),esc(dest)))?;
     w.created.push(id.clone());Ok(id)
 }
@@ -59,7 +59,7 @@ fn add_link(w: &mut Work<'_>, name: &str, source: &str, dest: &str, key: usize) 
 pub(crate) fn insert_url(w: &mut Work<'_>, story: &str, start: &usize, end: &usize, name: &str, url: &str) -> Result<(),EditError> {
     if start>=end {return Err(invalid("select text for a hyperlink"));}
     validate_url(url)?;
-    let k=key(w)?;let source=w.new_id();let source_name=source_name(w)?;
+    let k=key(w)?;let source=w.new_id()?;let source_name=source_name(w)?;
     let d=data(w)?;let mut number=1;
     while d.destinations.iter().any(|d|d.name==format!("URL {number}")){number+=1;}
     let dest=format!("HyperlinkURLDestination/URL {number}");

@@ -28,7 +28,7 @@ pub(super) fn emf(bytes: &[u8]) -> Result<Converted, String> {
     let size = [(fr - fl) / 100.0 * 72.0 / 25.4, (fb - ft) / 100.0 * 72.0 / 25.4];
     let mut out = Out::new(px_mm_x / 100.0);
     let mut state = State::new();
-    let mut stack: Vec<State> = Vec::new();
+    let mut stack = Vec::new();
     let mut objects: std::collections::HashMap<u32, Obj> = Default::default();
     for record in record::records(bytes) {
         let kind = record.kind;
@@ -39,16 +39,19 @@ pub(super) fn emf(bytes: &[u8]) -> Result<Converted, String> {
             11 => state.vp_ext = record.pair(0),
             12 => state.vp_org = record.pair(0),
             17 => {
-                state.mode = record.unsigned(0);
-                out.metric = metric(state.mode, px_mm_x);
+                let mode = record.unsigned(0);
+                if !(matches!(state.mode, 2 | 3) && matches!(mode, 2 | 3)) {
+                    state.mode = mode;
+                    out.metric = metric(mode, px_mm_x);
+                }
             }
             19 => state.evenodd = record.unsigned(0) != 2,
-            33 => stack.push(state),
+            33 => stack.push((state, out.metric)),
             34 => {
                 let n = record.signed(0) as i64;
                 let keep = if n < 0 { stack.len() as i64 + n } else { n - 1 };
                 if keep >= 0 && (keep as usize) < stack.len() {
-                    state = stack[keep as usize];
+                    (state, out.metric) = stack[keep as usize];
                     stack.truncate(keep as usize);
                 }
             }

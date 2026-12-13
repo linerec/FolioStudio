@@ -26,7 +26,13 @@ const ALLOWED: &[(&str, &[&str])] = &[
     // Data Merge from a database (dbmerge-a): the only crate with database drivers and their external dependencies
     ("dbsource", &["idml"]),
     ("ai", &["edit", "project"]),
-    ("engine", &["ai", "color", "dbsource", "edit", "idml", "links", "math", "model", "package", "pdf", "preflight", "project", "render", "spell", "text", "textimport"]),
+    // Collaboration space (artifacts/collab-20261203/DESIGN.ko.md): wire format and crypto, the relay server, the engine side
+    ("collab-proto", &[]),
+    ("collab-relay", &["collab-proto"]),
+    ("collab", &["collab-proto", "edit", "history", "model", "preflight", "project", "render"]),
+    // Version history store (artifacts/collab-20261203/HISTORY.ko.md): content-addressed versions, journal, activity log
+    ("history", &["edit", "package", "project"]),
+    ("engine", &["ai", "collab", "color", "dbsource", "edit", "history", "idml", "links", "math", "model", "package", "pdf", "preflight", "project", "render", "spell", "text", "textimport"]),
 ];
 
 // Read fixtures / compare layout in tests only. These do not grant runtime edges.

@@ -11,7 +11,7 @@ use crate::util::{hex, mtime_ns};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
-use std::io::Read;
+use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -26,15 +26,43 @@ pub fn sha256_file(path: &Path) -> std::io::Result<(String, u64)> {
 }
 
 pub fn sha256_file_cancellable(path: &Path, cancel: &AtomicBool) -> std::io::Result<(String, u64)> {
-    let mut f = std::fs::File::open(path)?;
+    sha256_file_with_buffer(path, cancel, &mut None)
+}
+
+pub(crate) fn sha256_file_with_buffer(
+    path: &Path,
+    cancel: &AtomicBool,
+    buffer: &mut Option<Vec<u8>>,
+) -> std::io::Result<(String, u64)> {
+    let mut file = std::fs::File::open(path)?;
+    sha256_reader_with_buffer(&mut file, cancel, buffer)
+}
+
+pub(crate) fn sha256_reader_with_buffer(
+    file: &mut std::fs::File,
+    cancel: &AtomicBool,
+    buffer: &mut Option<Vec<u8>>,
+) -> std::io::Result<(String, u64)> {
+    hash_reader(file, cancel, buffer.get_or_insert_with(|| vec![0; BUFFER]))
+}
+
+pub(crate) fn sha256_open_file(file: &mut std::fs::File) -> std::io::Result<(String, u64)> {
+    file.rewind()?;
+    hash_reader(file, &AtomicBool::new(false), &mut vec![0; BUFFER])
+}
+
+fn hash_reader(
+    f: &mut impl Read,
+    cancel: &AtomicBool,
+    buf: &mut [u8],
+) -> std::io::Result<(String, u64)> {
     let mut h = Sha256::new();
-    let mut buf = vec![0u8; BUFFER];
     let mut n = 0u64;
     loop {
         if cancel.load(Ordering::Relaxed) {
             return Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "cancelled"));
         }
-        let k = f.read(&mut buf)?;
+        let k = f.read(buf)?;
         if k == 0 {
             break;
         }
@@ -42,6 +70,38 @@ pub fn sha256_file_cancellable(path: &Path, cancel: &AtomicBool) -> std::io::Res
         n += k as u64;
     }
     Ok((hex(&h.finalize()), n))
+}
+
+/// Compare the bytes read now, including disappearance. Never consult the asset index.
+pub fn disk_change(path: &Path, expected: Option<&str>) -> std::io::Result<Option<DiskChange>> {
+    let disk = match sha256_file(path) {
+        Ok(value) => Some(value),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error),
+    };
+    if disk.as_ref().map(|v| v.0.as_str()) == expected {
+        return Ok(None);
+    }
+    Ok(Some(DiskChange {
+        expected_hash: expected.map(String::from),
+        disk_bytes: disk.as_ref().map(|v| v.1),
+        disk_hash: disk.map(|v| v.0),
+    }))
+}
+
+pub fn require_disk(path: &Path, expected: Option<&str>) -> std::io::Result<()> {
+    if disk_change(path, expected)?.is_some() {
+        return Err(std::io::Error::other("documentChangedOnDisk"));
+    }
+    Ok(())
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiskChange {
+    pub expected_hash: Option<String>,
+    pub disk_hash: Option<String>,
+    pub disk_bytes: Option<u64>,
 }
 
 pub fn sha256_bytes(data: &[u8]) -> String {
@@ -246,6 +306,18 @@ pub fn walk_files(root: &Path, f: &mut dyn FnMut(RelPath, &std::fs::Metadata)) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unreadable_writer_can_be_reopened_for_the_same_digest() {
+        let path = std::env::temp_dir().join(format!("folio-hash-{}", crate::util::uuid_v4()));
+        let mut file = std::fs::File::create(&path).unwrap();
+        std::io::Write::write_all(&mut file, b"archive").unwrap();
+        file.sync_all().unwrap();
+        assert!(sha256_open_file(&mut file).is_err());
+        drop(file);
+        assert_eq!(sha256_file(&path).unwrap(), (sha256_bytes(b"archive"), 7));
+        std::fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn decomposed_paths_cache_move_and_distinct_files() {

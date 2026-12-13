@@ -154,7 +154,7 @@ pub(crate) fn move_style(w: &mut Work<'_>, kind: &str, style: &str, group: &str)
     let before_last = |t: &str, ix: &Index, target: usize| -> Option<(std::ops::Range<usize>, String)> {
         if group.is_empty() { return None; }
         let last = *ix.children(target).iter().rev().find(|&&c| ix.local(t, c) == k.tag)?;
-        let at = t[..ix.nodes[last].start].rfind(char::from(10)).map_or(ix.nodes[last].start, |p| p + 1);
+        let at = crate::ops::line_start(t, ix.nodes[last].start);
         Some((at..at, format!("{}{element}{}", indent_of(t, ix.nodes[last].start), char::from(10))))
     };
     let put = before_last(&t, &ix, target).unwrap_or_else(|| append(&t, &ix, target, &|_| element.clone(), Some(k.tag)));
@@ -191,7 +191,7 @@ pub(crate) fn copy_to_group(w: &mut Work<'_>, kind: &str, style: &str, group: &s
     let Some(&first) = ix.children(target).first() else {
         return w.splice(PART, vec![append(&t, &ix, target, &|_| element.clone(), Some(k.tag))]);
     };
-    let at = t[..ix.nodes[first].start].rfind(char::from(10)).map_or(ix.nodes[first].start, |p| p + 1);
+    let at = crate::ops::line_start(&t, ix.nodes[first].start);
     let indent = indent_of(&t, ix.nodes[first].start).to_owned();
     w.splice(PART, vec![(at..at, format!("{indent}{element}{}", char::from(10)))])
 }

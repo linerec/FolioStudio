@@ -150,6 +150,37 @@ fn spread_children(text: &str) -> Vec<std::ops::Range<usize>> {
 }
 
 #[test]
+fn previous_endnotes_require_a_full_read_after_replacing_story_text() {
+    let path = Path::new("notes.idml");
+    let data = ReaderData::default();
+    let name = "Stories/Story_s.xml";
+    let designmap = format!(r#"<Document xmlns:idPkg="p"><idPkg:Story src="{name}"/></Document>"#);
+    let story = |content: &str| format!(r#"<idPkg:Story xmlns:idPkg="p"><Story Self="s"><ParagraphStyleRange><CharacterStyleRange>{content}</CharacterStyleRange></ParagraphStyleRange></Story></idPkg:Story>"#);
+    let marker = r#"<Endnote Self="en"/>"#;
+    let plain = "<Content>old</Content>";
+    let nested = format!("<Footnote><ParagraphStyleRange><CharacterStyleRange>{marker}</CharacterStyleRange></ParagraphStyleRange></Footnote>");
+    for (case, old_text, had_endnote) in [
+        ("first", format!("{marker}{plain}"), true),
+        ("last", format!("{plain}{marker}"), true),
+        ("footnote", format!("{plain}{nested}"), true),
+        ("none", plain.to_owned(), false),
+    ] {
+        let mut parts = BTreeMap::from([("designmap.xml".into(), designmap.clone()), (name.into(), story(&old_text))]);
+        let mut base = ReadBase::read(&parts, path, &data).unwrap();
+        let before = base.doc().clone();
+        parts.insert(name.into(), story("<Content>new</Content>"));
+        let result = base.update(&parts, path, &data, &[name.to_owned()].into());
+        if had_endnote {
+            assert_eq!(result.unwrap_err(), "story s had endnotes", "{case}");
+            assert!(same_document(base.doc(), &before), "{case}");
+        } else {
+            result.unwrap();
+            assert!(same_document(base.doc(), &read_parts(&parts, path, &data).unwrap()), "{case}");
+        }
+    }
+}
+
+#[test]
 fn atlas_story_edit_then_group_move_equal_full_reads() {
     let path = root().join("../samples/feature-atlas/Feature_Atlas.idml");
     let data = ReaderData::default();

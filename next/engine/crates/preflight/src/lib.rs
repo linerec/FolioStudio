@@ -20,6 +20,8 @@
 mod checks;
 mod colors;
 mod geom;
+mod item_pages;
+pub use item_pages::{ItemPages, PageUse};
 mod messages;
 pub mod image_ink;
 pub mod rules;
@@ -219,11 +221,11 @@ pub fn locate(doc: &Document, layout: &DocumentLayout) -> std::collections::Hash
 // Keep the oracle-facing tuple API; its fields are documented immediately above.
 #[allow(clippy::type_complexity)]
 pub fn item_pages(doc: &Document, layout: &DocumentLayout) -> Vec<(String, Option<String>, bool, Option<[f64; 4]>)> {
-    let g = geom::Doc::new(doc, layout);
-    g.items
+    let lookup = ItemPages::new(doc, layout);
+    lookup.0.items
         .iter()
         .map(|p| {
-            let name = p.page.and_then(|pg| g.spreads[p.spread].pages.iter().find(|b| b.index == pg)).map(|b| b.name.clone());
+            let name = lookup.page(p, PageUse::ParentPage).map(|b| b.name.clone());
             (p.item.id.clone(), name, p.prints(), p.visual.or(p.bounds).map(|r| [r.left, r.top, r.right, r.bottom]))
         })
         .collect()

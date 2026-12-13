@@ -82,7 +82,7 @@ pub(crate) fn place(w: &mut Work<'_>, frame: &str, payload: &str) -> Result<(), 
     let bound = bound as f32 as f64;
     let scale = width.min(height) / bound;
     let (tx, ty) = (b[0] + (width - bound * scale) / 2.0, b[1] + (height - bound * scale) / 2.0);
-    let (graphic, link, code) = (w.new_id(), w.new_id(), w.new_id());
+    let (graphic, link, code) = (w.new_id()?, w.new_id()?, w.new_id()?);
     let data = base64_lines(text.as_bytes());
     let size = text.len() as u64;
     let bound = format!("{bound}");

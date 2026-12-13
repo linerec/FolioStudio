@@ -47,7 +47,7 @@ pub(super) fn source(w: &mut Work<'_>, id: &str, dest: &Destination, fmt: &Cross
     let single=match pieces.as_slice() {
         []=>Some(("<Content> </Content>".into(),effective.character_style.as_str(),false)),
         [Piece::Text(text,style)]=>Some((format!("<Content>{}</Content>",esc(text)),style.as_str(),false)),
-        [Piece::Page(page,style)]=>Some((render::instance_xml(w,ids.pop(),page),style.as_str(),true)),
+        [Piece::Page(page,style)]=>Some((render::instance_xml(w,ids.pop(),page)?,style.as_str(),true)),
         _=>None,
     };
     if let (Some(r),Some((inner,style,page)))=(parent,&single)
@@ -57,7 +57,7 @@ pub(super) fn source(w: &mut Work<'_>, id: &str, dest: &Destination, fmt: &Cross
     let replacement=if let Some((inner,style,page))=single {
         let attr=if page {" PageNumberType=\"TextVariable\""}else{""};
         format!("<CharacterStyleRange AppliedCharacterStyle=\"{}\"{attr}>{open}{inner}{close}</CharacterStyleRange>",esc(style))
-    }else{format!("{}{open}{}{close}",render::empty_leading_range(&pieces),render::runs(w,&pieces,&mut ids))};
+    }else{format!("{}{open}{}{close}",render::empty_leading_range(&pieces),render::runs(w,&pieces,&mut ids)?)};
     let (range,replacement)=if let Some(r)=parent {
         let r=&ix.nodes[r];let range_open=&t[r.start..r.open_end];
         let half=|s:&str|if s.trim().is_empty(){String::new()}else{format!("{range_open}{s}</CharacterStyleRange>")};

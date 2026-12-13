@@ -49,7 +49,7 @@ pub(crate) fn append(t: &str, ix: &Index, g: usize, child: &dyn Fn(&str) -> Stri
     // a group with groups but no styles: the style stands before its groups (InDesign writes the styles of a group first, os-group-mixed,
     // sgd-para-nested)
     if let Some(&first) = style.and_then(|tag| ix.children(g).iter().find(|&&c| ix.local(t, c) != tag)) {
-        let at = t[..ix.nodes[first].start].rfind('\n').map_or(ix.nodes[first].start, |p| p + 1);
+        let at = line_start(t, ix.nodes[first].start);
         return (at..at, format!("{inner}{}\n", child(&inner)));
     }
     if n.empty {
@@ -73,7 +73,7 @@ pub(crate) fn remove(t: &str, ix: &Index, group_tag: &str, i: usize) -> (std::op
         let g = &ix.nodes[p];
         return (g.start..g.end, format!("{} />", t[g.start..g.open_end - 1].trim_end()));
     }
-    let line = t[..n.start].rfind('\n').unwrap_or(n.start);
+    let line = line_break(t, n.start);
     (line..n.end, String::new())
 }
 

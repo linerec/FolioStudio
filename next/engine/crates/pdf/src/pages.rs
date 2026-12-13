@@ -1,13 +1,13 @@
 //! Plans output sheets and draws printer's marks.
 
 pub(super) mod content;
+pub(super) mod page_info;
 
 use crate::content::{ResUse, Stream};
 use crate::draw::Source;
 use crate::registry::Registry;
 use crate::{ExportOptions, printing};
 use folio_model::{Document, Page, Rect, Spread};
-use folio_text::FontStore;
 
 /// One output page: the pages it shows and its boxes.
 pub(super) struct OutPage<'d> {
@@ -158,34 +158,11 @@ pub(super) fn master_sources<'d>(doc: &'d Document, spread: &'d Spread, page: &'
     }).collect()
 }
 
-/// Text of the page information mark: file and page at the left, date at the right.
-pub(super) fn page_info_text(opts: &ExportOptions, page: &OutPage<'_>, date: &str) -> (String, String) {
-    let name = if opts.document_name.is_empty() { "document" } else { &opts.document_name };
-    (format!("{name}  {}", page.name), date.to_owned())
-}
-
-/// Glyphs of `text` in `font` (cmap only) with advances (1/1000 em).
-pub(super) fn simple_shape(fonts: &FontStore, font: u32, text: &str) -> Vec<(u16, f32)> {
-    fonts
-        .with_face(font, |f| {
-            let upem = f32::from(f.units_per_em().max(1));
-            text.chars()
-                .map(|c| {
-                    let g = f.glyph_index(c).map(|g| g.0).unwrap_or(0);
-                    (g, f32::from(f.glyph_hor_advance(ttf_parser::GlyphId(g)).unwrap_or(0)) * 1000.0 / upem)
-                })
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-pub(super) type MarkInfo<'a> = (u32, &'a [(u16, f32)], &'a [(u16, f32)]);
-
 /// Printer's marks as InDesign draws them (measured on its PDF/X-4 export): crop marks 15 pt
 /// long from the offset, bleed marks 18 pt long 3 pt outside the bleed box, registration
 /// targets centred on the crop mark span, each line over a 1.25 pt knockout halo; all in
 /// the Registration colour (Separation /All).
-pub(super) fn draw_marks(s: &mut Stream, reg: &mut Registry<'_>, opts: &ExportOptions, out: &PageOut, info: Option<MarkInfo<'_>>) {
+pub(super) fn draw_marks(s: &mut Stream, reg: &mut Registry<'_>, opts: &ExportOptions, out: &PageOut, info: Option<&page_info::PageInfo>, sheet: usize) {
     let ink = reg.registration(1.0);
     let halo = reg.registration(0.0);
     let [tx0, ty0, tx1, ty1] = out.trim;
@@ -260,29 +237,10 @@ pub(super) fn draw_marks(s: &mut Stream, reg: &mut Registry<'_>, opts: &ExportOp
         }
         s.stroke();
     }
-    if opts.marks.page_info
-        && let Some((font, left, right)) = info
-    {
-        // 6 pt, baseline 3 pt below the bleed box (InDesign: y 18 for a 21 pt bleed box)
-        let size = 6.0;
+    if let Some(info) = info {
         let y = (by0.min(ty0 - o) - BLEED_GAP).max(2.0);
         s.set_fill(&ink);
-        s.begin_text();
-        s.font(font, size);
-        for (glyphs, align_right) in [(left, false), (right, true)] {
-            let width: f64 = glyphs.iter().map(|(_, w)| *w as f64 / 1000.0 * size).sum();
-            let x = if align_right { tx1 - width } else { tx0 };
-            s.text_matrix([1.0, 0.0, 0.0, 1.0, x, y]);
-            let mut bytes = Vec::new();
-            for (g, _) in glyphs {
-                if let Some((code, _)) = reg.fonts.glyph(font, *g) {
-                    bytes.extend_from_slice(&code.to_be_bytes());
-                }
-            }
-            s.show_positioned(&[(bytes, 0.0)]);
-        }
-        s.end_text();
-        reg.fonts.mark_drawn(font, 0);
+        info.draw(s, reg, sheet, tx0, tx1, y);
     }
     s.pop();
 }

@@ -1,0 +1,197 @@
+{
+  "title": "지난 호에서 새 문서…",
+  "scope": "app",
+  "target": "none",
+  "style": "wide",
+  "columns": 2,
+  "okLabel": "만들기",
+  "description": "Create a document from a saved issue in the open project. Repeat page numbers start at one.",
+  "fields": [
+    {
+      "name": "project",
+      "type": "text",
+      "default": "",
+      "hidden": true,
+      "required": true,
+      "maxLength": 4096
+    },
+    {
+      "name": "source",
+      "type": "choice",
+      "label": "지난 호 문서",
+      "default": "",
+      "required": true,
+      "group": "새 호",
+      "source": "issueDocuments"
+    },
+    {
+      "name": "folder",
+      "type": "choice",
+      "label": "저장 위치",
+      "source": "projectFolders",
+      "none": "프로젝트 폴더",
+      "default": "",
+      "group": "새 호"
+    },
+    {
+      "name": "fileName",
+      "type": "text",
+      "label": "새 문서 이름",
+      "default": "",
+      "required": true,
+      "trim": true,
+      "maxLength": 255,
+      "group": "새 호"
+    },
+    {
+      "name": "ordinaryPages",
+      "type": "enum",
+      "label": "보통 쪽",
+      "default": "clear",
+      "options": [
+        {
+          "value": "clear",
+          "label": "틀을 두고 내용 비우기"
+        },
+        {
+          "value": "remove",
+          "label": "반복 쪽만 남기기"
+        }
+      ],
+      "group": "새 호"
+    },
+    {
+      "name": "settings",
+      "type": "boolean",
+      "label": "문서 설정·쪽 크기·여백·단",
+      "default": true,
+      "group": "가져올 항목"
+    },
+    {
+      "name": "parents",
+      "type": "boolean",
+      "label": "부모 페이지",
+      "default": true,
+      "group": "가져올 항목"
+    },
+    {
+      "name": "paragraphStyles",
+      "type": "boolean",
+      "label": "단락 스타일",
+      "default": true,
+      "group": "가져올 항목"
+    },
+    {
+      "name": "characterStyles",
+      "type": "boolean",
+      "label": "문자 스타일",
+      "default": true,
+      "group": "가져올 항목"
+    },
+    {
+      "name": "objectStyles",
+      "type": "boolean",
+      "label": "개체 스타일",
+      "default": true,
+      "group": "가져올 항목"
+    },
+    {
+      "name": "tableStyles",
+      "type": "boolean",
+      "label": "표 스타일",
+      "default": true,
+      "group": "가져올 항목"
+    },
+    {
+      "name": "cellStyles",
+      "type": "boolean",
+      "label": "셀 스타일",
+      "default": true,
+      "group": "가져올 항목"
+    },
+    {
+      "name": "swatches",
+      "type": "boolean",
+      "label": "색상 견본",
+      "default": true,
+      "group": "가져올 항목"
+    },
+    {
+      "name": "layers",
+      "type": "boolean",
+      "label": "레이어",
+      "default": true,
+      "group": "가져올 항목"
+    },
+    {
+      "name": "sections",
+      "type": "boolean",
+      "label": "섹션·쪽 번호",
+      "default": true,
+      "group": "가져올 항목"
+    },
+    {
+      "name": "textVariables",
+      "type": "boolean",
+      "label": "텍스트 변수",
+      "default": true,
+      "group": "가져올 항목"
+    },
+    {
+      "name": "repeatPages",
+      "type": "json",
+      "hidden": true,
+      "default": []
+    },
+    {
+      "name": "variables",
+      "type": "json",
+      "hidden": true,
+      "default": {}
+    }
+  ],
+  "preview": {
+    "kind": "panel",
+    "panel": "issuePages",
+    "query": "issue.preview",
+    "args": {
+      "source": "$source"
+    },
+    "pending": "쪽 축소판을 읽는 중…",
+    "failed": "쪽을 읽을 수 없습니다: {0}"
+  },
+  "actions": {
+    "ok": [
+      {
+        "cmd": "issue.createFromPrevious",
+        "source": "$source",
+        "folder": "$folder",
+        "name": "$fileName",
+        "options": {
+          "include": {
+            "settings": "$settings",
+            "parents": "$parents",
+            "paragraphStyles": "$paragraphStyles",
+            "characterStyles": "$characterStyles",
+            "objectStyles": "$objectStyles",
+            "tableStyles": "$tableStyles",
+            "cellStyles": "$cellStyles",
+            "swatches": "$swatches",
+            "layers": "$layers",
+            "sections": "$sections",
+            "textVariables": "$textVariables"
+          },
+          "ordinaryPages": "$ordinaryPages",
+          "repeatPages": "$repeatPages",
+          "variables": "$variables"
+        }
+      }
+    ]
+  },
+  "link": "issueSource",
+  "errors": {
+    "name_collision": "같은 이름이 이미 있습니다.",
+    "mixedThread": "글이 여러 쪽에 이어져 있습니다. 연결된 쪽을 함께 선택하세요.",
+    "repeatPageRequired": "남길 반복 쪽을 하나 이상 선택하세요."
+  }
+}

@@ -56,14 +56,14 @@ pub(super) fn copy_stories(
             if start > end || end > len { return Err(EditError::new("invalid", "text frame composition is out of date")); }
             clip(&sx, &original, si, start..end)?
         } else { original.clone() };
-        let new_story = w.new_id();
+        let new_story = w.new_id()?;
         // Story-local IDs (tables, anchored objects etc.) must be independent too.
         let cx = Index::scan(&copy).map_err(|e| EditError::new("xml", e))?;
         let mut story_ids = vec![(story.to_owned(), new_story.clone())];
         for k in 0..cx.nodes.len() {
             if let Some(s) = cx.attr(&copy, k, "Self")
                 && s != story && !ids.iter().any(|(old, _)| old == s)
-            { story_ids.push((s.to_owned(), w.new_id())); }
+            { story_ids.push((s.to_owned(), w.new_id()?)); }
         }
         // anchored and inline objects of the story: their own text frames get their own copied stories (oracle anchored-duplicate)
         let mut nested: Vec<(Range<usize>, String)> = Vec::new();

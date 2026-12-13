@@ -1,4 +1,6 @@
+import { useDiskConflict } from './useDiskConflict';
 import { useAppState } from './useAppState';
+import { recoveryRequest, useRecovery } from './useRecovery';
 import type { SampleKind } from '../ui/SampleCards';
 import { saveUserSettings } from '../user-settings';
 import { THEME_CHROME,NO_EDITS,type Theme } from './stateDefaults';
@@ -21,7 +23,7 @@ baseName,isFolio,
 isImportable,
 projectInfo,
 saveDocument,
-saveDocumentCopy,
+saveDocumentCopy, SaveError,
 takeOverLock,useWindowTitle
 } from '../project';
 import { queue } from '../ui/docview';
@@ -47,6 +49,7 @@ export function useDocumentCommands(state: ReturnType<typeof useAppState>) {
   // --- links, preflight, settings --------------------------------------------------
   // the engine refuses every edit after an internal error (edit.rs editorBroken); the tools look alive, so say it
   const [engineBroken, setEngineBroken] = useState(false);
+  const [projectOpened, setProjectOpened] = useState(0);
   const checkDocument = useCallback(async (roots: string[]) => {
     setLinksBusy(true);
     setPreflightBusy(true);
@@ -55,6 +58,11 @@ export function useDocumentCommands(state: ReturnType<typeof useAppState>) {
     if (!preflightOnOpen()) { setPreflight(null); setPreflightBusy(false); return; }
     try { setPreflight(await runPreflight()); } catch (e) { console.error('preflight failed', String(e)); } finally { setPreflightBusy(false); }
   }, []);
+  useEffect(() => window.folio.onEvent(event => {
+    if (doc && event.event === 'project-assets-verified') {
+      void getLinks(settingsRef.current.linkRoots).then(setLinks).catch(e => console.error('links failed', e));
+    }
+  }), [doc, settingsRef, setLinks]);
   const rerunPreflight = useCallback(async () => {
     setPreflightBusy(true);
     try { setPreflight(await runPreflight()); } catch (e) { console.error('preflight failed', String(e)); } finally { setPreflightBusy(false); }
@@ -158,15 +166,15 @@ export function useDocumentCommands(state: ReturnType<typeof useAppState>) {
   // the engine refuses its open while this document has unsaved changes
   const projectRoot = project?.info.root;
   useEffect(() => window.folio.onEvent((event) => {
-    const detail = event.detail as { document?: Awaited<ReturnType<typeof openDocument>>; kind?: string; file?: string } | undefined;
-    if (event.event === 'external-open' && detail?.document) {
+    const detail = event.detail as { document?: Awaited<ReturnType<typeof openDocument>>; kind?: string; file?: string; current?: boolean } | undefined;
+    if ((event.event === 'external-open' || event.event === 'collab.document.reloaded' || event.event === 'project-assets-reloaded') && detail?.document) {
       // the closed document's views go first (as while File ▸ Open waits), so the same file opened again is read afresh
       flushSync(() => { resetDocument(); setError(''); });
       shown(detail.document);
-      flash(tr('LLM 이 문서를 열었습니다: {0}', { 0: baseName(String(event.path ?? '')) }));
+      if (event.event === 'external-open') flash(tr('LLM 이 문서를 열었습니다: {0}', { 0: baseName(String(event.path ?? '')) }));
       window.folio.recent().then(setRecent, () => {});
     } else if (event.event === 'external-file' && detail?.kind) {
-      if (detail.kind === 'save' && doc && event.path === doc.path) setEditState((s) => ({ ...s, dirty: false }));
+      if (detail.kind === 'save' && doc && event.path === doc.path) setEditState((s) => ({ ...s, dirty: detail.current === false }));
       flash(detail.kind === 'save' ? tr('LLM 이 저장했습니다: {0}', { 0: baseName(detail.file ?? '') }) : tr('LLM 이 파일을 썼습니다: {0}', { 0: baseName(detail.file ?? '') }));
       if (projectRoot) loadProject(projectRoot);
     }
@@ -178,7 +186,11 @@ export function useDocumentCommands(state: ReturnType<typeof useAppState>) {
     // INDD and IDML: import into a project, or open read-only (principle 1, user's exception)
     if (isImportable(file)) { setImportSource(file); return; }
     if (!isFolio(file)) {
-      if (await loadProject(file)) { resetDocument(); setStatus('idle'); }
+      if (!(await confirmDiscardRef.current())) return;
+      if (await loadProject(file)) {
+        await window.folio.request({ cmd: 'close' });
+        resetDocument(); setStatus('idle'); setProjectOpened(n => n + 1);
+      }
       return;
     }
     openDoc(file);
@@ -226,48 +238,98 @@ export function useDocumentCommands(state: ReturnType<typeof useAppState>) {
   }, [doc, resetDocument, openDoc, flash]);
 
   const closeDocument = useCallback(async () => {
-    if (!doc) return;
-    if (!(await confirmDiscardRef.current())) return;
+    if (!doc) return true;
+    if (!(await confirmDiscardRef.current())) return false;
     try { await window.folio.request({ cmd: 'close' }); } catch { /* engine gone */ }
     resetDocument();
     setStatus('idle');
+    return true;
   }, [doc, resetDocument]);
 
-  const save = useCallback(async () => {
-    if (!doc?.folio || doc.folio.readOnly) return;
+  const discardCurrent = async () => {
+    if (!doc?.folio || doc.folio.readOnly) return true;
     try {
-      const r = await saveDocument();
-      setEditState((s) => ({ ...s, dirty: false }));
-      flash(tr('저장함 {0}초{1}', {0: (r.ms / 1000).toFixed(2), 1: r.healed ? tr(' · 옮겨진 참조 {0}개 고침', {0: r.healed}) : ''}));
+      await recoveryRequest('recovery.discard', { project: doc.folio.project.id, document: doc.folio.document.id, current: true });
       return true;
-    } catch (e) {
-      flash(String((e as Error).message ?? e));
-      return false;
-    }
-  }, [doc, flash]);
+    } catch (e) { flash(String((e as Error).message)); return false; }
+  };
 
-  // File ▸ Save a Copy: the document as it is now to another .folio in the project; File ▸ Save
-  // As: the same, then that copy is the open document (this one is closed unsaved: its changes
-  // are in the copy). A copy in another project is refused by the engine (principle 1).
+  const { choose, conflictDialog } = useDiskConflict(doc?.path);
+  const activePath = useRef(doc?.path);
+  activePath.current = doc?.path;
+  const writeDocument = useCallback(async (target?: string, openCopy = false) => {
+    if (!doc?.folio || (!target && doc.folio.readOnly)) return false;
+    const original = doc.path;
+    let expected: string | null | undefined;
+    while (activePath.current === original) {
+      try {
+        if (target) {
+          const r = await saveDocumentCopy(target, expected);
+          if (activePath.current !== original) return false;
+          if (openCopy && !r.current) {
+            flash(tr('사본을 저장했습니다: {0}', { 0: r.path }));
+            return false;
+          }
+          if (openCopy) {
+            if (!await discardCurrent()) return false;
+            await openDoc(r.path, true);
+          } else flash(tr('사본을 저장했습니다: {0}', { 0: r.path }));
+          return true;
+        }
+        const r = await saveDocument(expected);
+        if (activePath.current !== original) return false;
+        setEditState(s => ({ ...s, dirty: !r.current }));
+        window.dispatchEvent(new Event('folio-document-saved'));
+        flash(tr('저장함 {0}초{1}', {0: (r.ms / 1000).toFixed(2), 1: r.healed ? tr(' · 옮겨진 참조 {0}개 고침', {0: r.healed}) : ''}));
+        return r.current;
+      } catch (e) {
+        if (activePath.current !== original) return false;
+        if (!(e instanceof SaveError) || e.code !== 'documentChangedOnDisk' || !e.change) {
+          if (e instanceof SaveError && e.lock?.readOnly) {
+            setDoc({ ...doc, editable: false, folio: { ...doc.folio, lock: e.lock, readOnly: true } });
+          }
+          flash(String((e as Error).message ?? e));
+          return false;
+        }
+        if (e.change.externalVersion) {
+          window.dispatchEvent(new Event('folio-shared-disk-change'));
+          return false;
+        }
+        const action = await choose(e.change);
+        if (action === 'cancel' || activePath.current !== original) return false;
+        if (action === 'overwrite') expected = e.change.diskHash;
+        else {
+          const copy = await window.folioProject.saveFolio(e.change.suggestedPath);
+          if (!copy) return false;
+          if (!target) openCopy = true;
+          target = copy;
+          expected = undefined;
+        }
+      }
+    }
+    return false;
+  }, [doc, choose, flash, openDoc]);
+  const save = useCallback(() => writeDocument(), [writeDocument]);
   const saveCopy = useCallback(async (andOpen: boolean) => {
     if (!doc?.folio) return;
     const base = doc.path.replace(/\.folio$/i, '');
-    const target = await window.folioProject.saveFolio(`${base} ${tr('사본')}.folio`);
-    if (!target) return;
-    try {
-      const r = await saveDocumentCopy(target);
-      if (andOpen) await openDoc(r.path, true);
-      else flash(tr('사본을 저장했습니다: {0}', { 0: r.path }));
-    } catch (e) {
-      flash(String((e as Error).message ?? e));
-    }
-  }, [doc, flash, openDoc]);
+    const target = await window.folioProject.saveFolio(base + ' ' + tr('사본') + '.folio');
+    if (target) await writeDocument(target, andOpen);
+  }, [doc, writeDocument]);
   // File ▸ Revert: the document as last saved (asks first when there are changes)
   const revert = useCallback(async () => {
     if (!doc?.folio) return;
     if (editState.dirty && !window.confirm(tr('마지막으로 저장한 상태로 되돌릴까요? 저장하지 않은 변경은 사라집니다.'))) return;
-    await openDoc(doc.path, true);
-  }, [doc, editState.dirty, openDoc]);
+    setStatus('opening');
+    try {
+      const fresh = await openDocument(doc.path, true);
+      flushSync(resetDocument);
+      shown(fresh);
+    } catch (error) {
+      setStatus('ready');
+      flash(String((error as Error).message ?? error));
+    }
+  }, [doc, editState.dirty, resetDocument, loadProject, checkDocument, flash]);
 
   // unsaved changes: asked before closing, opening another document or quitting
   const confirmDiscard = useCallback(async (): Promise<boolean> => {
@@ -298,8 +360,8 @@ export function useDocumentCommands(state: ReturnType<typeof useAppState>) {
     if (!doc?.folio) return;
     if (!window.confirm(tr('다른 사용자의 잠금을 가져옵니다. 그 사용자가 문서를 이미 닫았다고 확실할 때만 하세요. 계속할까요?'))) return;
     try {
-      const lock = await takeOverLock();
-      setDoc({ ...doc, folio: { ...doc.folio, lock, readOnly: lock.readOnly } });
+      const { lock, editable } = await takeOverLock();
+      setDoc({ ...doc, editable, folio: { ...doc.folio, lock, readOnly: lock.readOnly } });
     } catch (e) {
       flash(String((e as Error).message ?? e));
     }
@@ -347,7 +409,7 @@ export function useDocumentCommands(state: ReturnType<typeof useAppState>) {
         if (e.event === 'progress' && e.stage) setStage(e.stage);
         if (e.event === 'open-path' && e.path) open(e.path);
         if (e.event === 'spell-handoff' && e.handoff) { setSpellHandoff(h => ({ n: (h?.n ?? 0) + 1, handoff: e.handoff as SpellHandoff })); setSpellOpen(true); }
-        if (e.event === 'engine-exit') { setError(tr('엔진 프로세스가 종료되었습니다.')); setStatus('error'); }
+
         // the close button of this window's tab (electron/appwin-shell.cjs): the same question as the window's own close button
         if (e.event === 'appwin-close') void confirmDiscardRef.current().then((go) => { if (go) { allowClose.current = true; window.close(); } });
         // File ▸ Save All from another window (electron/appwin-shell.cjs saveDoc): this window saves its document as its own Save does
@@ -364,7 +426,17 @@ export function useDocumentCommands(state: ReturnType<typeof useAppState>) {
     window.folio.initialPath().then((p) => { if (p) open(p); });
   }, [open]);
 
+  const recovery = useRecovery(project?.info.id, projectOpened, async () => {
+    if (doc) await openDoc(doc.path, true);
+    else { resetDocument(); setStatus('idle'); }
+  }, summary => {
+    flushSync(resetDocument);
+    shown(summary);
+    setEditState(s => ({ ...s, dirty: true }));
+  }, flash);
+
   return {
+    ...recovery, discardCurrent, conflictDialog, projectOpened,
     checkDocument, setEngineBroken, relinkNow,
     updateSettings, open, closeDocument,
     resetDocument, save, saveCopy,

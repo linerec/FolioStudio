@@ -97,6 +97,9 @@ fn exists(w: &Work<'_>, me: &str) -> Result<bool, EditError> {
 }
 
 pub(super) fn insert(w: &mut Work<'_>, kind: &str, me: &str, element: &str, fallback_before: &str) -> Result<(), EditError> {
+    if kind == "Gradient" {
+        default_resources::ensure(w, &folio_idml::default_resources::STROKES)?;
+    }
     let (t, ix) = scan(w, GRAPHIC)?;
     let at = sorted_slot(&ix, &t, kind, me, fallback_before)?;
     let ind = indent_of_kind(&ix, &t);

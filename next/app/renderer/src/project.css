@@ -103,6 +103,11 @@
 /* a notice over the document (read-only, locked by someone else): the warning colour as a tint and an edge, the panel's text, a floating shadow */
 .lock-banner { position: absolute; left: 50%; top: 54px; transform: translateX(-50%); z-index: 5; display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-1_5) var(--sp-2) var(--sp-1_5) var(--sp-3); background: color-mix(in srgb, var(--warn) 12%, var(--panel)); border: 1px solid color-mix(in srgb, var(--warn) 55%, transparent); border-radius: var(--r-md); color: var(--text); font-size: var(--fs-md); line-height: var(--lh-ui); box-shadow: var(--shadow-pop); max-width: 80vw; }
 .lock-banner button { flex: none; height: var(--h-control); padding: 0 var(--sp-3); white-space: nowrap; }
+.lock-banner.disk-notice { top: 148px; }
+.project-conflicts-notice { position: absolute; right: 18px; bottom: 38px; z-index: 51; max-width: min(500px, 85vw); padding: 12px; border: 1px solid var(--warn); border-radius: var(--r-md); background: var(--panel); color: var(--text); box-shadow: var(--shadow-pop); }
+.project-conflicts-notice ul { padding: 0; max-height: 25vh; overflow: auto; list-style: none; }
+.project-conflicts-notice li { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 5px 0; overflow-wrap: anywhere; }
+.project-conflicts-notice button { padding: 4px 8px; flex: none; }
 .lock-banner b { flex: none; color: var(--warn); font-weight: var(--fw-semibold); }
 .save-note { color: var(--ok); }
 

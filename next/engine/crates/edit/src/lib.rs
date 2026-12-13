@@ -16,6 +16,10 @@ pub mod geom;
 pub mod commands;
 mod preview;
 mod history;
+mod external;
+mod id_range;
+pub mod object_index;
+pub use external::{ExternalChange, HistoryBoundary};
 pub use history::{Checkpoint, GroupSummary};
 mod part_cache;
 mod ops;
@@ -32,6 +36,8 @@ pub mod book_numbers;
 
 pub use ops::{PathfinderOp, PointKind, AlignBounds, AlignMode, Anchor, Arrange, Axis, BlendLevel, CellChange, Command, ContentKind, DiagonalLines, Corner, EdgeStroke, Effect, RowKind, Shape, Fit, FrameOptions, GuideAxis, ItemKind, StrokeChange};
 pub use ops::GraphicSource;
+pub use ops::transparency_vocabulary;
+pub use ops::{IssueOptions, IssueResult};
 pub use ops::place::inline::prune_unreadable as prune_unreadable_pictures;
 pub use ops::{FileStyle, describe_style_file};
 pub use ops::color_commands;
@@ -85,6 +91,7 @@ struct Txn {
     splices: Vec<Splice>,
     /// Stories whose saved InDesign lines no longer hold (frame size changed).
     recompose: Vec<String>,
+    previous_lines: Option<BTreeSet<String>>,
     text_before: text::InsertionState,
     text_after: text::InsertionState,
 }
@@ -117,6 +124,7 @@ pub struct Outcome {
 pub struct BracketDrag { pub start: f64, pub end: f64, pub was_start: f64, pub was_end: f64, /** the centre bracket went over the path: the text flips and the two values swap */ pub flip: bool }
 
 /// The parts being edited and their history.
+#[derive(Clone)]
 pub struct Editor {
     /// The document's file name (`issue.folio`), for what shows it (a cross-reference's File Name block); the host sets it.
     file_name: String,
@@ -129,6 +137,7 @@ pub struct Editor {
     undo: Vec<Txn>,
     group: Option<history::Group>,
     history_epoch: u64,
+    history_boundary: HistoryBoundary,
     redo: Vec<Txn>,
     rev: u64,
     /// The document's identity for "unsaved changes": counts apply, undo and redo like `rev`, not preview steps (preview.rs).
@@ -142,8 +151,11 @@ pub struct Editor {
     where_is: HashMap<String, String>,
     /// Next free `u…` id: after every id the package had or this session gave out, so a
     /// deleted object's id is never given again (a `.folio` manifest may still name it).
-    next_uid: Option<u64>,
+    object_ids: id_range::Numbers,
+    reference_ids: id_range::Numbers,
     text_state: text::InsertionState,
+    /// Partial stories whose document author registry belongs to another editor.
+    partial_stories: BTreeSet<String>,
     /// Current composition's first character per frame (None: empty/overset frame).
     /// Supplied by the caller before an edit; XML alone cannot locate a thread boundary.
     frame_starts: BTreeMap<String, Option<usize>>,
@@ -237,6 +249,14 @@ pub(crate) struct Work<'e> {
 }
 
 impl Editor {
+    /// Rollback state for one host request. XML positions can be rebuilt from the parts.
+    pub fn recovery_snapshot(&mut self) -> Self {
+        let indexes = self.indexes.take();
+        let snapshot = self.clone();
+        *self.indexes.get_mut() = indexes;
+        snapshot
+    }
+
     /// The document's file name as a cross-reference's File Name block shows it (InDesign: `chapter1.indd`, with its extension).
     pub fn set_file_name(&mut self, name: &str) { self.file_name = name.to_owned(); }
     pub fn file_name(&self) -> &str { &self.file_name }
@@ -244,14 +264,19 @@ impl Editor {
     /// `parts`: every part of the IDML package by its path (`designmap.xml`,
     /// `Spreads/Spread_u1.xml`, …), text as stored.
     pub fn new(parts: BTreeMap<String, String>) -> Editor {
-        Editor { file_name: String::new(), indexes: Default::default(), parts, part_revs: BTreeMap::new(), part_tick: 0, undo: Vec::new(), redo: Vec::new(), rev: 0, version: 0, preview: None, touched: BTreeSet::new(), recompose: BTreeSet::new(), where_is: HashMap::new(), next_uid: None, text_state: Default::default(), frame_starts: BTreeMap::new(), frame_spans: BTreeMap::new(), anchor_placements:BTreeMap::new(), anchor_targets: Default::default(), merged_cells: BTreeMap::new(), clipboard: None, foreign_source: None, foreign_docs: BTreeMap::new(),
-            group: None, history_epoch: 0, doc: NEXT_DOC.fetch_add(1, std::sync::atomic::Ordering::Relaxed), again: Vec::new(), again_stale: false, link_uris: BTreeMap::new(), font_records: Vec::new(), glyph_fonts: Vec::new(), shortcut_order: BTreeMap::new() }
+        Editor { file_name: String::new(), indexes: Default::default(), parts, part_revs: BTreeMap::new(), part_tick: 0, undo: Vec::new(), redo: Vec::new(), rev: 0, version: 0, preview: None, touched: BTreeSet::new(), recompose: BTreeSet::new(), where_is: HashMap::new(), object_ids: Default::default(), reference_ids: Default::default(), text_state: Default::default(), partial_stories: Default::default(), frame_starts: BTreeMap::new(), frame_spans: BTreeMap::new(), anchor_placements:BTreeMap::new(), anchor_targets: Default::default(), merged_cells: BTreeMap::new(), clipboard: None, foreign_source: None, foreign_docs: BTreeMap::new(),
+            group: None, history_boundary: Default::default(), history_epoch: 0, doc: NEXT_DOC.fetch_add(1, std::sync::atomic::Ordering::Relaxed), again: Vec::new(), again_stale: false, link_uris: BTreeMap::new(), font_records: Vec::new(), glyph_fonts: Vec::new(), shortcut_order: BTreeMap::new() }
     }
 
     /// The selection changed: the next move, rotation, scale or flip starts a new Transform Sequence
     /// Again sequence (what was done is kept until then, to be repeated on the new selection).
     pub fn selection_changed(&mut self) {
         self.again_stale = true;
+    }
+
+    /// Projected stories retain the host's existing revision records and author references.
+    pub fn set_partial_stories(&mut self, stories: BTreeSet<String>) {
+        self.partial_stories = stories;
     }
 
     /// Refresh immediately before applying commands that copy a threaded text frame.
@@ -542,8 +567,9 @@ impl Editor {
         let names = if self.group.is_some() {
             commands.iter().filter_map(|cmd| serde_json::to_value(cmd).ok()?.get("op")?.as_str().map(str::to_owned)).collect()
         } else { Vec::new() };
-        let txn = Txn { label: label.into(), stamp: self.part_tick, commands: names, splices, recompose, text_before, text_after: self.text_state.clone() };
+        let txn = Txn { label: label.into(), stamp: self.part_tick, commands: names, splices, recompose, previous_lines: None, text_before, text_after: self.text_state.clone() };
         self.redo.clear();
+        self.history_boundary.redo = 0;
         let mut out = self.finish(&txn);
         out.created = created;
         out.parts = out.parts.into_iter().chain(settled).collect::<BTreeSet<_>>().into_iter().collect();
@@ -574,6 +600,7 @@ impl Editor {
         }
         self.where_is.clear();
         self.text_state = txn.text_before.clone();
+        if let Some(previous) = &txn.previous_lines { self.recompose.clone_from(previous); }
         let mut out = self.finish(&txn);
         out.parts = out.parts.into_iter().chain(settled).collect::<BTreeSet<_>>().into_iter().collect();
         self.redo.push(txn);
@@ -589,6 +616,7 @@ impl Editor {
         }
         self.where_is.clear();
         self.text_state = txn.text_after.clone();
+        if txn.previous_lines.is_some() { self.recompose.clear(); }
         let mut out = self.finish(&txn);
         out.parts = out.parts.into_iter().chain(settled).collect::<BTreeSet<_>>().into_iter().collect();
         self.undo.push(txn);
@@ -609,12 +637,14 @@ impl Editor {
                     self.unsplice(s);
                 }
                 self.text_state = txn.text_before.clone();
+                if let Some(previous) = &txn.previous_lines { self.recompose.clone_from(previous); }
             }
             Rollback::Undo => {
                 for s in &txn.splices {
                     self.resplice(s);
                 }
                 self.text_state = txn.text_after.clone();
+                if txn.previous_lines.is_some() { self.recompose.clear(); }
             }
         }
         self.where_is.clear();
@@ -699,6 +729,12 @@ impl Work<'_> {
             }
         }
         self.text(part)?;
+        // checked before the first write, so a refused edit leaves the part as it was
+        for (r, new) in &edits {
+            if !xml::keeps_root(&self.ed.parts[part], r, new) {
+                return Err(EditError::new("xml", format!("edit outside the root element of {part}")));
+            }
+        }
         let mut written = false;
         for (r, new) in edits {
             let t = &self.ed.parts[part];
@@ -782,32 +818,8 @@ impl Work<'_> {
     }
 
     /// A new object id InDesign's way (`u` + hex), after every id in the package.
-    pub(crate) fn new_id(&mut self) -> String {
-        let parts = &self.ed.parts;
-        let n = *self.ed.next_uid.get_or_insert_with(|| {
-            // every `u<hex>` word in attribute values and lists (`Self="u1a"`, `StoryList="u1 u2"`)
-            let mut max = 0u64;
-            for t in parts.values() {
-                let b = t.as_bytes();
-                for p in 1..b.len().saturating_sub(1) {
-                    if b[p] != b'u' || !(b[p - 1] == b'"' || b[p - 1] == b' ') {
-                        continue;
-                    }
-                    let mut j = p + 1;
-                    while j < b.len() && b[j].is_ascii_hexdigit() {
-                        j += 1;
-                    }
-                    if j > p + 1 && j < b.len() && (b[j] == b'"' || b[j] == b' ')
-                        && let Ok(v) = u64::from_str_radix(&t[p + 1..j], 16)
-                    {
-                        max = max.max(v);
-                    }
-                }
-            }
-            max + 1
-        });
-        self.ed.next_uid = Some(n + 1);
-        format!("u{n:x}")
+    pub(crate) fn new_id(&mut self) -> Result<String, EditError> {
+        self.ed.allocate_object_id()
     }
 
     pub(crate) fn parts_named(&self, prefix: &str) -> Vec<String> {

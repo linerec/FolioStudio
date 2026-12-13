@@ -1,6 +1,7 @@
 // Row editors a shared dialog's `array` field can name (`editor`) instead of the plain table of rows: an editor shows the rows and gives
 // back the whole new list (the engine checks it and keeps it in order); the dialog frame sends it as the field's value.
 import type { ReactNode } from 'react';
+import { IssuePages } from '../features/project/IssuePages';
 import { StopEditor, type Stop } from '../features/color/gradient';
 import { SendStatus, type PrintSend, type Sent } from '../features/printing/send';
 import { PdfExportStatus } from '../print';
@@ -28,10 +29,11 @@ export type StatusPanel = (p: { values: Record<string, unknown>; running: string
   labelOf: (name: string) => string }) => ReactNode;
 
 /** Preview panels a shared dialog's `preview` of kind `panel` can name: the engine's answer drawn (File ▸ Package's plan). */
-export type PreviewPanel = (p: { preview: Record<string, unknown>; values: Record<string, unknown>; set: (field: string, value: number | boolean | string) => void }) => ReactNode;
+export type PreviewPanel = (p: { preview: Record<string, unknown>; values: Record<string, unknown>; set: (field: string, value: number | boolean | string | number[] | Record<string,string>) => void }) => ReactNode;
 
 export const PREVIEW_PANELS: Record<string, PreviewPanel> = {
   // what the package would hold (packagePlan's counts), what to check, whether the folder can be made (a free name offered)
+  issuePages: ({preview, values, set}) => <IssuePages preview={preview} values={values} set={set} />,
   packagePlan: ({ preview, values, set }) => <PackagePlanPanel preview={preview} values={values} set={set} />,
 };
 

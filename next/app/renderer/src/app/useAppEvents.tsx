@@ -54,9 +54,11 @@ export function useAppEvents(context: AppContext, commandsRef: RefObject<Command
   const docRef = useRef(doc);
   docRef.current = doc;
   useEffect(() => window.folio.onEvent(event => {
-    if (event.event !== 'ai-menu') return;
+    if (event.event !== 'native-menu') return;
     const {command} = event as {command?: string};
-    if (command === 'ai.settings' || command === 'panel.ai') commandsRef.current[command]?.run?.();
+    if (command === 'ai.settings' || command === 'panel.ai' || command === 'id.edit.preferences.namedLocations') {
+      commandsRef.current[command]?.run?.();
+    }
   }), [commandsRef]);
   useEffect(() => {
     const onDown = (e: KeyboardEvent) => {

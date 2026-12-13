@@ -168,7 +168,7 @@ pub fn fix_name(name: &str) -> String {
 }
 
 /// Add a collision number to an already portable name, reserving its bytes before shortening.
-pub(crate) fn numbered_name(name: &str, number: usize) -> String {
+pub fn numbered_name(name: &str, number: usize) -> String {
     fit_name(name, &format!(" ({number})"))
 }
 

@@ -284,6 +284,7 @@ pub(crate) fn set_indicators(w: &mut Work<'_>, mode: &str) -> Result<(), EditErr
         "SHOW_AND_PRINT_INDICATORS" | "ShowAndPrintIndicators" => "ShowAndPrintIndicators",
         _ => return Err(error(format!("unknown indicator mode {mode}"))),
     };
+    super::default_resources::ensure(w, &folio_idml::default_resources::CONDITIONS)?;
     let t = w.text(DM)?.to_owned();
     let ix = Index::scan(&t).map_err(|e| EditError::new("xml", e))?;
     let i = (0..ix.nodes.len()).find(|&i| ix.local(&t, i) == "ConditionalTextPreference").ok_or_else(|| unsupported("designmap has no ConditionalTextPreference"))?;

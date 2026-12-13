@@ -106,14 +106,27 @@ pub(crate) fn replace(w:&mut Work<'_>,q:&FindQuery,text:Option<&str>,props:&BTre
             // formatting at each character position; added characters take the
             // last matched character's formatting. This differs from typing.
             let formats:Vec<_>=old.atoms[m.start..m.end].iter().map(|a|old.characters[a.c].clone()).collect();
-            delete(w,&m.story,m.start,m.end)?;
-            insert(w,&m.story,m.start,text)?;
+            let path = &formats[0].path;
+            if !text.is_empty() && !path.is_empty() && formats.iter().all(|f| wrappers::same_path(path, &f.path)) {
+                replace_keeping_format(w, &m.story, m.start, m.end, text)?;
+            } else {
+                delete(w,&m.story,m.start,m.end)?;
+                insert(w,&m.story,m.start,text)?;
+            }
             let end=m.start+text.chars().count();
             if end>m.start {
                 let (part,ix,i,_)=locate(w,&m.story)?;
                 let mut changed=Story::read(w.text(&part)?,&ix,i)?;
-                let base=changed.characters.len();changed.characters.extend(formats);
-                for (k,a) in changed.atoms[m.start..end].iter_mut().enumerate() {a.c=base+k.min(m.end-m.start-1);}
+                let mut styles = BTreeMap::new();
+                for (k, a) in changed.atoms[m.start..end].iter_mut().enumerate() {
+                    let old = k.min(formats.len()-1);
+                    a.c = *styles.entry((old, a.c)).or_insert_with(|| {
+                        let mut style = formats[old].clone();
+                        style.path = changed.characters[a.c].path.clone();
+                        changed.characters.push(style);
+                        changed.characters.len()-1
+                    });
+                }
                 write(w,&part,&m.story,&changed)?;
                 w.ed.text_state.remove(&m.story);
             }

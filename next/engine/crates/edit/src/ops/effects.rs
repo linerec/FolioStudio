@@ -90,6 +90,19 @@ const SPECS: [Spec; 9] = [
         ("GradientStart", Kind::Point, "0 0"), ("HiliteAngle", ANGLE, "0"), ("HiliteLength", Kind::Num(0.0, 100_000.0), "0")] },
 ];
 
+/// The transparency elements this table and blending.rs write on a page item: each level
+/// (`TransparencySetting` …) with its children (`BlendingSetting`, the effects) and every
+/// attribute they can carry. Collaboration reads it as part of the editor's vocabulary.
+pub fn vocabulary() -> Vec<(&'static str, Vec<&'static str>)> {
+    let mut out = vec![("BlendingSetting", super::blending::BLENDING_ORDER.to_vec())];
+    for s in &SPECS {
+        let mut names: Vec<_> = s.settings.iter().map(|(n, ..)| *n).collect();
+        names.push(s.switch.0);
+        out.push((s.element, names));
+    }
+    out
+}
+
 fn spec(effect: Effect) -> &'static Spec {
     SPECS.iter().find(|s| s.effect == effect).expect("every effect has a spec")
 }

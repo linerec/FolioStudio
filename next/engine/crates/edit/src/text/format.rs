@@ -40,3 +40,11 @@ pub(crate) use direct_format::format;
 pub(crate) use list_format::{toggle_list, toggle_numbering_restart};
 pub(crate) use clipboard::{copy, paste};
 pub use clipboard::TextFragment;
+
+/// The IDML names the text format command (`textFormat`) can write on a range of text: the
+/// style-range attributes and `Properties` elements of every direct paragraph and character
+/// control, and the text paint. Collaboration uses this list as the text permission's
+/// editable formatting, so the two cannot drift apart.
+pub fn direct_format_names() -> std::collections::BTreeSet<String> {
+    controls().map(control_key).chain(paint::KEYS.iter().map(|(_, xml)| (*xml).to_owned())).collect()
+}

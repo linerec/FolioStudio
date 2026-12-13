@@ -95,19 +95,12 @@ fn page_ids(doc: &Document) -> Vec<String> {
     pages.into_iter().map(|p| p.1).collect()
 }
 
-fn find_item_page(doc: &Document, id: &str) -> Option<usize> {
-    fn has(items: &[folio_model::PageItem], id: &str) -> bool {
-        items.iter().any(|i| i.id == id || matches!(&i.kind, folio_model::ItemKind::Group { children } if has(children, id)))
-    }
-    doc.spreads.iter().find(|s| has(&s.items, id)).and_then(|s| s.pages.first()).map(|p| p.index)
-}
-
 /// The page (0-based) a comment is on, for the panel's groups.
-fn page_of(c: &PdfComment, doc: &Document, layout: &DocumentLayout, ids: &[String]) -> Option<usize> {
+fn page_of<'d>(c: &PdfComment, doc: &'d Document, layout: &DocumentLayout, ids: &[String], pages: &std::cell::OnceCell<folio_preflight::ItemPages<'d>>) -> Option<usize> {
     let d = c.destination.as_ref()?;
     match d.kind.as_str() {
         "page" => ids.iter().position(|p| *p == d.target),
-        "pageItem" => find_item_page(doc, &d.target),
+        "pageItem" => pages.get_or_init(|| folio_preflight::ItemPages::new(doc, layout)).document_page(&d.target, folio_preflight::PageUse::PdfComment),
         _ => crate::text_edit::story_page(doc, layout, &d.target, d.start),
     }
 }
@@ -120,10 +113,11 @@ pub fn document(_req: &Value, session: Option<&Session>) -> Result<Value, String
     let comments = state.editor.pdf_comments().map_err(|e| e.message)?;
     let refs = references(cur, Some(&state));
     let ids = page_ids(&cur.doc);
+    let pages = std::cell::OnceCell::new();
     let rows: Vec<Value> = comments.iter().map(|c| {
         let mut row = serde_json::to_value(c).unwrap_or(Value::Null);
         let reference = c.file.strip_prefix("$ID/").unwrap_or(&c.file).strip_prefix(format::PATH_REF_SCHEME).and_then(|id| refs.iter().find(|r| r.id == id));
-        row["page"] = json!(page_of(c, &cur.doc, &cur.layout, &ids));
+        row["page"] = json!(page_of(c, &cur.doc, &cur.layout, &ids, &pages));
         row["fileName"] = json!(file_name(&c.file, &refs));
         row["path"] = json!(reference.and_then(|r| r.path.as_ref()).map(|p| p.as_str().to_owned()));
         row
@@ -163,11 +157,12 @@ pub fn marks(req: &Value, session: Option<&Session>) -> Result<Value, String> {
     let state = edit.lock().expect("shared state must remain unpoisoned after each operation");
     let comments = state.editor.pdf_comments().map_err(|e| e.message)?;
     let ids = page_ids(&cur.doc);
+    let pages = std::cell::OnceCell::new();
     let mut out = Vec::new();
     let mut selection = Value::Null;
     for c in comments.iter().filter(|c| !c.orphan) {
         let Some(d) = c.destination.as_ref() else { continue };
-        if page_of(c, &cur.doc, &cur.layout, &ids) != Some(page) { continue; }
+        if page_of(c, &cur.doc, &cur.layout, &ids, &pages) != Some(page) { continue; }
         let Some((p, spread, on_spread)) = page_at(&cur.doc, page) else { continue };
         let mark = match d.kind.as_str() {
             "text" => json!({"id": c.id, "kind": c.kind, "boxes": crate::text_edit::range_boxes(&cur.doc, &cur.layout, page, &d.target, d.start, d.end)}),

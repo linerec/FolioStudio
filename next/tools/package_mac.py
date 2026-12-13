@@ -237,6 +237,8 @@ def assemble(p, arch, built, dist, tool):
     pkg = read_json(Path(p.APP) / 'package.json')
     data = rewrite_plist(app / 'Contents/Info.plist', CFBundleName=NAME, CFBundleDisplayName=NAME,
                         CFBundleExecutable=NAME, CFBundleIdentifier=BUNDLE_ID,
+                        CFBundleURLTypes=[dict(CFBundleURLName=BUNDLE_ID + '.invitation',
+                                               CFBundleURLSchemes=['folio'], CFBundleTypeRole='Viewer')],
                         CFBundleShortVersionString=pkg['version'], CFBundleVersion=pkg['version'],
                         LSApplicationCategoryType='public.app-category.graphics-design')
     (app / 'Contents/MacOS/Electron').rename(app / 'Contents/MacOS' / NAME)

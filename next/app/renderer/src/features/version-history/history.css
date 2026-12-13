@@ -1,0 +1,29 @@
+.vh-panel {padding:8px;overflow:auto;height:100%;box-sizing:border-box}
+.vh-panel,.vh-dialog {overflow-wrap:anywhere}
+.vh-panel button,.vh-dialog button,.vh-panel select,.vh-dialog select {font:inherit}
+.vh-bar,.vh-filters {display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}
+.vh-filters {display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr))}
+.vh-filters label,.vh-dialog fieldset label {display:block}
+.vh-filters select,.vh-filters input:not([type=checkbox]) {max-width:100%;width:100%;box-sizing:border-box}
+.vh-panel summary {cursor:pointer;padding:4px 0}
+.vh-version {padding:6px 0;border-top:1px solid var(--border,#8886)}
+.vh-entry {display:grid;gap:3px;text-align:left;width:100%;color:inherit;background:transparent;border:0;cursor:pointer}
+.vh-entry:hover,.vh-entry:focus-visible {background:var(--hover,#8883)}
+.vh-entry i {display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px}
+.vh-entry small {border:1px solid var(--border,#8886);border-radius:4px;padding:1px 4px}
+.vh-dialog {box-sizing:border-box;width:min(900px,90vw);max-height:86vh;overflow:auto;border:1px solid var(--border,#777);border-radius:6px;background:var(--panel,#363636);color:var(--text,#eee);padding:16px}
+.vh-dialog::backdrop {background:#0008}
+.vh-dialog header {display:flex;justify-content:space-between;align-items:center;gap:10px;border-bottom:1px solid var(--border,#8886);margin-bottom:12px}
+.vh-dialog h2 {font-size:16px}.vh-dialog h3,.vh-timeline h3 {font-size:13px}
+.vh-dialog fieldset {border:0;padding:0;display:grid;gap:8px;margin-bottom:12px}
+.vh-page {display:block;max-width:100%;max-height:58vh;object-fit:contain;margin:12px auto;box-shadow:0 1px 5px #0006}
+.vh-dialog dd {margin:0 0 6px;font-variant-numeric:tabular-nums}
+.vh-dialog .collab-figures {display:flex;gap:10px}.vh-dialog figure {flex:1;min-width:0;margin:0}.vh-dialog figure img {max-width:100%;height:auto}
+.vh-dialog .collab-words del {background:#ae524535}.vh-dialog .collab-words ins {background:#45976040}
+
+.vh-filters .vh-named {display:flex;gap:.5em;align-items:center}
+.vh-date {display:flex;align-items:stretch}
+.vh-date input:first-child {min-width:0;flex:1}
+.vh-date input[type=date] {position:relative;flex:0 0 26px;padding:0;cursor:pointer}
+.vh-date input[type=date]::-webkit-datetime-edit {display:none}
+.vh-date input[type=date]::-webkit-calendar-picker-indicator {margin:auto}

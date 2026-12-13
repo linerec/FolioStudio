@@ -13,10 +13,18 @@ const fs = require('node:fs');
 const profile = process.env.FOLIO_USER_DATA || path.join(app.getPath('appData'), 'folio-studio-next');
 app.setPath('userData', profile);
 app.setPath('sessionData', profile);
+const recordError = (kind, error, code) => require('./error-log.cjs').write(profile, kind, error, code);
+process.on('uncaughtExceptionMonitor', error => recordError('main-error', error));
+process.on('unhandledRejection', reason => recordError('main-rejection', reason));
 const mac = process.platform === 'darwin' ? require('./mac.cjs') : null;
 const macLogs = mac?.setup();
 
 let win = null;
+require('./chat-indicator.cjs').installChatIndicator();
+require('./collab-protocol.cjs').installInvitations(app, ipcMain, () => win, {
+  platform: process.platform, argv: process.argv.slice(1),
+  isolated: !!(process.env.FOLIO_USER_DATA || process.env.FOLIO_TEST_STEPS),
+});
 // FOLIO_LOG=<file>: append diagnostic lines (engine replies, UI console) to a file.
 const log = (line) => {
   if (!process.env.FOLIO_LOG) return;
@@ -30,6 +38,11 @@ const log = (line) => {
 const contexts = new Map(); // webContents id -> { win, engine, nextId, pending, initialPath }
 const created = []; // the windows in the order they were made (test steps address them by number)
 let mainCtx = null;
+app.on('browser-window-focus', (_event, focusedWindow) => {
+  for (const { win } of contexts.values()) {
+    if (win !== focusedWindow && !win.isDestroyed()) win.webContents.send('folio:event', { event: 'document-focus' });
+  }
+});
 const ctxOf = (sender) => contexts.get(sender.id) || mainCtx;
 // Window > Arrange across documents: which windows are tabs of one window, tiles of one frame, or float (appwin.cjs is the model)
 const appwin = require('./appwin-shell.cjs').install({ ipcMain, screen, contexts, log });
@@ -59,6 +72,9 @@ function startEngine(ctx) {
   const exe = enginePath();
   if (!exe) {
     console.error('folio-engine.exe not found; build it with `npm run build:engine`');
+    ctx.engineFailed = true;
+    recordError('engine-spawn');
+    if (ctx.win && !ctx.win.isDestroyed()) ctx.win.webContents.send('folio:event', { event: 'engine-exit' });
     log('engine executable not found');
     showEngineStartError(ctx, 'engineExecutableMissing');
     return;
@@ -69,6 +85,7 @@ function startEngine(ctx) {
   let receivedReply = false;
   let accelerated = receiverEnabled(process.env.FOLIO_ACCEL, readSettings().preferences);
   const receive = frameReceiver((header, body) => {
+    if (ctx.engine !== engine) return;
     if (header.event === 'user-settings') {
       accelerated = receiverEnabled(process.env.FOLIO_ACCEL, header.detail?.settings?.preferences);
     }
@@ -87,11 +104,16 @@ function startEngine(ctx) {
   engine.stderr.on('data', (d) => { process.stderr.write(`[engine] ${d}`); if (mac) log(`engine stderr ${d}`); });
   // every platform: an unhandled stream or spawn error would end the main process
   engine.stdin.on('error', (error) => {
+    if (ctx.engine !== engine) return;
     log(`engine input failed: ${error.stack || error}`);
     for (const [, p] of ctx.pending) p.reject(error);
     ctx.pending.clear();
   });
   engine.on('error', (error) => {
+    if (ctx.engine !== engine) return;
+    ctx.engineFailed = true;
+    recordError('engine-spawn', error);
+    if (ctx.win && !ctx.win.isDestroyed()) ctx.win.webContents.send('folio:event', { event: 'engine-exit' });
     log(`engine spawn failed: ${error.stack || error}`);
     for (const [, p] of ctx.pending) p.reject(error);
     ctx.pending.clear();
@@ -101,6 +123,9 @@ function startEngine(ctx) {
     }
   });
   engine.on('exit', (code, signal) => {
+    if (ctx.engine !== engine) return;
+    ctx.engineFailed = true;
+    recordError('engine-exit', undefined, code);
     if (mac) log(`engine exited code=${code} signal=${signal}`);
     for (const [, p] of ctx.pending) p.reject(new Error(`engine exited (${code})`));
     ctx.pending.clear();
@@ -132,6 +157,7 @@ function dispatch(ctx, header, body) {
 }
 
 function request(message, ctx = mainCtx) {
+  if (ctx.engineFailed) return Promise.reject(new Error('engine stopped'));
   if (!ctx.engine) startEngine(ctx);
   if (!ctx.engine) return Promise.reject(new Error('engine not available'));
   const id = ctx.nextId++;
@@ -270,8 +296,11 @@ function createWindow(initialPath = null) {
       if (ctx.engine) { const e = ctx.engine; ctx.engine = null; e.stdin.end(JSON.stringify({ cmd: 'quit' }) + '\n'); }
     });
   }
+  w.webContents.on('render-process-gone', (_e, details) => recordError('renderer-exit', undefined, details.exitCode));
   if (mac && primary) {
-    w.webContents.on('render-process-gone', (_e, details) => log(`renderer exited ${JSON.stringify(details)}`));
+    w.webContents.on('render-process-gone', (_e, details) => {
+      log(`renderer exited ${JSON.stringify(details)}`);
+    });
     w.webContents.on('did-fail-load', (_e, code, description) => log(`UI load failed ${code} ${description}`));
     w.on('closed', () => {
       win = null;
@@ -334,6 +363,23 @@ const aiRequest = aiCredentials.bridge(aiCredentials.credentials({
   root: () => app.getPath('userData'), safeStorage: require('electron').safeStorage,
 }), request, startEngine, contexts);
 ipcMain.handle('folio:request', (e, message) => aiRequest(message, ctxOf(e.sender)));
+ipcMain.handle('folio:engine-stopped', e => Boolean(contexts.get(e.sender.id)?.engineFailed));
+ipcMain.handle('folio:restart-engine', async (e) => {
+  const ctx = contexts.get(e.sender.id);
+  if (!ctx) throw new Error('window closed');
+  ctx.engineFailed = false;
+  await request({ cmd: 'info' }, ctx);
+});
+ipcMain.handle('folio:open-logs', async () => {
+  const dir = path.join(profile, 'logs');
+  await fs.promises.mkdir(dir, { recursive: true });
+  const error = await shell.openPath(dir);
+  if (error) throw new Error(error);
+});
+ipcMain.on('folio:renderer-error', (_e, kind, name, stack) => {
+  if (kind === 'renderer-error' || kind === 'renderer-rejection') recordError(kind, { name, stack });
+});
+require('./project-assets.cjs').install({ipcMain, request, ctxOf, tr});
 ipcMain.handle('folio:clipboard-command', (event, how) => {
   if (!['copy', 'cut', 'paste'].includes(how)) throw new Error('invalid clipboard command');
   event.sender[how]();
@@ -603,7 +649,7 @@ app.whenReady().then(() => {
   if (mac) mac.menu(macLogs.dir, tr);
   createWindow();
   startEngine(mainCtx);
-  if (mac) void mac.check(request, enginePath, log);
+  if (mac) void mac.check(request, enginePath, log, recordError);
 
   // Test mode: FOLIO_TEST_STEPS=<steps.json> runs [{ js?, wait?, shot? }] in order after
   // FOLIO_SCREENSHOT_DELAY ms: JavaScript in the window, a pause, a capture to a PNG file.
@@ -623,6 +669,11 @@ app.whenReady().then(() => {
             const target = created[n];
             if (!target) throw new Error(`no window ${n}`);
             if (n > 0) emulateFocus(target);
+            if (step.crashEngine && process.env.FOLIO_TEST_HIDDEN === '1') {
+              const child = contexts.get(target.webContents.id)?.engine;
+              if (!child?.pid || child.exitCode !== null) throw new Error('test engine unavailable');
+              child.kill();
+            }
             if (step.js) log(`step js${n ? ` (window ${n})` : ''} -> ${JSON.stringify(await target.webContents.executeJavaScript(step.js))}`);
             // `inputJs` (uix-d3): the input events are what that JavaScript gives (places measured in the run itself, as where the
             // windows are); `popoutInput`: the input goes to a panel group's own OS window (`popout`: its place among them) instead

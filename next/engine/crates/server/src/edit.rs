@@ -20,7 +20,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 pub struct EditState {
+    access_snapshot: std::sync::OnceLock<PathBuf>,
     pub editor: Editor,
+    pub(super) restored: crate::version_history::SourceHistory,
     /// A `.folio`'s placed-graphic records (manifest), kept in step with the edits: see
     /// `sync_graphics`. None for an IDML.
     pub graphics: Option<Graphics>,
@@ -99,11 +101,12 @@ pub fn start(file: &Path, path: &Path, data: folio_idml::ReaderData, manifest: O
     let mut editor = Editor::new(parts);
     // the document's file name: what a cross-reference's File Name block shows
     editor.set_file_name(&path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
-    let state = EditState { editor, graphics, data, path: path.to_path_buf(), saved_rev: 0, table_views: BTreeMap::new(), inc, settings_cache: Default::default(), autosize: Default::default() };
+    let state = EditState { access_snapshot: Default::default(), restored: Default::default(), editor, graphics, data, path: path.to_path_buf(), saved_rev: 0, table_views: BTreeMap::new(), inc, settings_cache: Default::default(), autosize: Default::default() };
     Ok((document, Arc::new(Mutex::new(state))))
 }
 
 /// A `.folio`'s placed graphics as the edits leave them.
+#[derive(Clone)]
 pub struct Graphics {
     /// Reference id → resolved project file for newly placed graphics (retained for redo).
     pub placed_sources: std::collections::HashMap<String, folio_idml::LinkOverride>,
@@ -111,7 +114,7 @@ pub struct Graphics {
     pub base: Vec<folio_project::format::GraphicRefs>,
     pub references: Vec<folio_project::format::Reference>,
     /// Graphic `Self` → its part, for the opened document (found on the first edit).
-    part_of: Option<std::collections::HashMap<String, String>>,
+    pub(super) part_of: Option<std::collections::HashMap<String, String>>,
     /// Records now: copies added (their own Folio id), deleted graphics left out.
     pub synced: Vec<folio_project::format::GraphicRefs>,
     /// `folio.ref` labels for the frames of copies (frame `Self` → pairs), written on save.
@@ -182,10 +185,18 @@ pub fn sync_graphics(es: &mut EditState, data: &mut folio_idml::ReaderData) {
     let known: std::collections::HashSet<String> = g.base.iter().map(|r| r.self_id.clone()).collect();
     let mut labels = std::collections::HashMap::new();
     for (id, frame, link_self, uri) in found {
-        if known.contains(&id) {
+        let rid = uri.as_deref().and_then(|u| u.strip_prefix(folio_project::format::REF_SCHEME));
+        // A graphic whose link now names another file the document holds (a new picture
+        // version from collaboration) keeps its identity and takes that file's record.
+        let relinked = rid.is_some_and(|rid| g.placed_sources.contains_key(rid)
+            && g.base.iter().any(|r| r.self_id == id && r.link.as_deref() != Some(rid)));
+        if known.contains(&id) && !relinked {
             continue;
         }
-        let Some(rid) = uri.as_deref().and_then(|u| u.strip_prefix(folio_project::format::REF_SCHEME)) else { continue };
+        if relinked {
+            synced.retain(|r| r.self_id != id);
+        }
+        let Some(rid) = rid else { continue };
         let mut orig = match g.base.iter().find(|r| r.link.as_deref() == Some(rid)).cloned() {
             Some(orig)=>orig,
             None if g.placed_sources.contains_key(rid)=>folio_project::format::GraphicRefs {link:Some(rid.into()),preview:Some(rid.into()),..Default::default()},
@@ -228,8 +239,7 @@ pub fn sync_graphics(es: &mut EditState, data: &mut folio_idml::ReaderData) {
     g.labels = labels;
 }
 
-/// The edit state for a change. After an edit panicked while holding it, the parts may be
-/// half changed: editing and writing them stop until the document is opened again.
+/// An unexpected panic outside a guarded edit has no verified rollback point.
 pub fn lock_for_change(shared: &Shared) -> Result<std::sync::MutexGuard<'_, EditState>, Value> {
     shared.lock().map_err(|_| refusal("editorBroken", "편집 엔진 안에서 오류가 나서 이 문서의 편집을 멈췄습니다. 문서를 다시 여세요 (저장하지 않은 편집은 안전하게 남길 수 없습니다)"))
 }
@@ -254,8 +264,7 @@ fn preview_op(req: &Value) -> Option<&str> {
 /// for real: the session's name and the commands of its last apply.
 type SettledPreview = (Option<Session>, Option<(String, Vec<Command>)>);
 
-fn settle_session(cur: &Session, shared: &Shared) -> Result<SettledPreview, Value> {
-    let mut es = lock_for_change(shared)?;
+fn settle_session(cur: &Session, shared: &Shared, es: &mut EditState) -> Result<SettledPreview, Value> {
     if es.editor.preview_label().is_none() {
         return Ok((None, None));
     }
@@ -263,31 +272,55 @@ fn settle_session(cur: &Session, shared: &Shared) -> Result<SettledPreview, Valu
     if parts.is_empty() {
         return Ok((None, shown));
     }
-    let (next, _) = rebuild(cur, &mut es, shared.clone()).map_err(|e| refusal("rebuild", e))?;
+    let (next, _) = rebuild(cur, es, shared.clone()).map_err(|e| refusal("rebuild", e))?;
     Ok((Some(next), shown))
 }
 
 /// An open preview session taken back before something that keeps the document (save, export): what is written is never a preview.
-pub fn settle(cur: &Session) -> Option<Session> {
-    let shared = cur.edit.as_ref()?;
-    settle_session(cur, shared).ok().and_then(|(next, _)| next)
+pub fn settle(cur: &Session) -> Result<Option<Session>, Value> {
+    let Some(shared) = cur.edit.as_ref() else { return Ok(None) };
+    let mut es = lock_for_change(shared)?;
+    if es.editor.preview_label().is_none() {
+        return Ok(None);
+    }
+    Ok(protect_edit(&mut es, |es| settle_session(cur, shared, es))??.0)
+}
+
+// The editor and the graphics manifest are the writable document state. Read and
+// layout caches can be rebuilt from the restored parts after an interrupted edit.
+pub(super) fn protect_edit<T>(es: &mut EditState, work: impl FnOnce(&mut EditState) -> T) -> Result<T, Value> {
+    let editor = es.editor.recovery_snapshot();
+    let graphics = es.graphics.clone();
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(es))).map_err(|_| {
+        es.editor = editor;
+        es.graphics = graphics;
+        es.inc = None;
+        es.settings_cache = Default::default();
+        es.autosize.clear();
+        refusal("editPanicked", "편집 중 오류가 발생해 변경을 되돌렸습니다")
+    })
 }
 
 /// Runs an edit, undo or redo on the current session; the new session to put in its place
 /// and the reply. An open preview session is taken back first by any request but its own commands
 /// (`previewCommit` applies the shown change for real, through the same path as any edit).
 pub fn run(req: &Value, cur: &Session) -> Result<(Option<Session>, Value), Value> {
-    let Some(shared) = &cur.edit else { return run_inner(req, cur) };
+    let shared = cur.edit.as_ref().ok_or_else(|| refusal("notEditable", "이 문서는 편집할 수 없습니다 (읽기 전용으로 열었거나 다른 사용자가 열고 있습니다)"))?;
+    let mut es = lock_for_change(shared)?;
+    protect_edit(&mut es, |es| run_locked(req, cur, shared, es))?
+}
+
+fn run_locked(req: &Value, cur: &Session, shared: &Shared, es: &mut EditState) -> Result<(Option<Session>, Value), Value> {
     let op = preview_op(req);
     if matches!(op, Some("previewStart" | "previewApply" | "previewCancel")) {
-        return run_inner(req, cur);
+        return run_inner(req, cur, shared, es);
     }
-    let (base, shown) = settle_session(cur, shared)?;
+    let (base, shown) = settle_session(cur, shared, es)?;
     let commit = op == Some("previewCommit");
     let request;
     let req = if commit {
         let Some((label, commands)) = shown else {
-            return Ok((base, reply(&lock_for_read(shared), &Outcome::default(), &[], 0.0, 0.0, None)));
+            return Ok((base, reply(es, &Outcome::default(), &[], 0.0, 0.0, None)));
         };
         let mut r = json!({"cmd": "edit", "label": label, "commands": commands});
         if req["selectionChanged"].as_bool() == Some(true) { r["selectionChanged"] = json!(true); }
@@ -295,7 +328,7 @@ pub fn run(req: &Value, cur: &Session) -> Result<(Option<Session>, Value), Value
         &request
     } else { req };
     let seen = base.as_ref().unwrap_or(cur);
-    match run_inner(req, seen) {
+    match run_inner(req, seen, shared, es) {
         Ok((next, reply)) => Ok((next.or(base), reply)),
         // what failed came after the session was taken back: the host must still show that
         Err(e) if base.is_some() => Ok((base, e)),
@@ -303,18 +336,41 @@ pub fn run(req: &Value, cur: &Session) -> Result<(Option<Session>, Value), Value
     }
 }
 
-fn run_inner(req: &Value, cur: &Session) -> Result<(Option<Session>, Value), Value> {
-    let preview_run = preview_op(req).is_some();
-    let Some(shared) = &cur.edit else {
-        return Err(refusal("notEditable", "이 문서는 편집할 수 없습니다 (읽기 전용으로 열었거나 다른 사용자가 열고 있습니다)"));
+pub(crate) mod drag_scope;
+
+fn participant_access(s: &Session, es: &EditState) -> Result<Option<(Value,String)>, Value> {
+    use folio_collab::net::participant::access;
+    let Some(f) = &s.folio else { return Ok(None) };
+    let project = &f.opened.project;
+    let Some(info) = project.file.extra.get("collab").filter(|v| v["role"] == "participant") else { return Ok(None) };
+    let snapshot = || -> std::io::Result<Value> {
+        if es.access_snapshot.get().is_none() {
+            let path = access::snapshot_path(&project.root, &crate::recovery::user_dir()?, info)?;
+            let _ = es.access_snapshot.set(path);
+        }
+        access::read(es.access_snapshot.get().unwrap())
     };
+    snapshot().map(|view| Some((view,f.opened.manifest.id.clone())))
+        .map_err(|_| refusal("readOnly", "작업 사본의 편집 권한을 확인할 수 없습니다."))
+}
+
+fn run_inner(req: &Value, cur: &Session, shared: &Shared, es: &mut EditState) -> Result<(Option<Session>, Value), Value> {
+    if let Some(id) = req["expectedDocument"].as_str()
+        && cur.folio.as_ref().is_none_or(|f| f.opened.manifest.id != id)
+    {
+        return Err(refusal("stale", "열려 있는 문서가 바뀌었습니다."));
+    }
+    let preview_run = preview_op(req).is_some();
     if let Some(f) = &cur.folio
         && f.read_only()
     {
         return Err(refusal("readOnly", "다른 사용자가 이 문서를 열고 있어 읽기 전용입니다"));
     }
+    let rights = if preview_op(req) == Some("previewCancel") { None } else { participant_access(cur, es)? };
+    if rights.as_ref().is_some_and(|(view,doc)| !folio_collab::net::participant::access::writable(view,doc)) {
+        return Err(refusal("readOnly", "편집 권한이 없는 작업 사본입니다."));
+    }
     let t = Instant::now();
-    let mut es = lock_for_change(shared)?;
     let kind = match req["cmd"].as_str().unwrap_or("") {
         "undo" => folio_edit::Rollback::Undo,
         "redo" => folio_edit::Rollback::Redo,
@@ -324,7 +380,7 @@ fn run_inner(req: &Value, cur: &Session) -> Result<(Option<Session>, Value), Val
     let mut glyph_fonts: Vec<Value> = Vec::new();
     let outcome = match req["cmd"].as_str().unwrap_or("") {
         "edit" => {
-            let (values,mut prepared)=crate::place::prepare(req,cur,&es).map_err(|e|refusal("place",e))?;
+            let (values,mut prepared)=crate::place::prepare(req,cur,es).map_err(|e|refusal("place",e))?;
             // a paste pastes what the engine holds (copied here or in another document)
             if let Some(c) = prepared.clipboard.take() {
                 es.editor.set_clipboard(Some(c));
@@ -341,21 +397,30 @@ fn run_inner(req: &Value, cur: &Session) -> Result<(Option<Session>, Value), Val
                 commands = inner;
                 show = true;
             }
+            es.editor.set_partial_stories(rights.as_ref().map(|(view, doc)| {
+                folio_collab::net::participant::access::partial_stories(view, doc)
+            }).unwrap_or_default());
+            if let Some((view, doc)) = &rights { drag_scope::prepare(cur, view, doc, &mut commands)?; }
+            // A participant does not make or change link addresses (design 5.1): the host checks
+            // the same on receipt, so the edit stops here with the reason instead.
+            if rights.is_some() && commands.iter().any(changes_link_address) {
+                return Err(refusal("hostOnly", "링크 주소는 호스트만 바꿀 수 있습니다."));
+            }
             crate::toc::prepare(&mut commands,cur,req["documentOnlyTOC"] == true).map_err(|e|refusal("toc",e))?;
             crate::listconvert::prepare(&mut commands,cur).map_err(|e|refusal("lists",e))?;
             crate::xrefloc::prepare(&mut commands,cur).map_err(|e|refusal("xref",e))?;
             crate::bookindex::prepare(&mut commands,cur,&es.editor).map_err(|e|refusal("index",e))?;
             crate::outlines::prepare(&mut commands,cur).map_err(|e|refusal("outlines",e))?;
             crate::layoutfit::prepare(&mut commands,cur).map_err(|e|refusal("layoutfit",e))?;
-            crate::psdlayers::prepare(&mut commands,cur,&es).map_err(|e|refusal("psdlayers",e))?;
-            crate::clippaths::prepare(&mut commands,cur,&es).map_err(|e|refusal("clipping",e))?;
-            crate::pdfcomments::prepare(&mut commands,cur,&es,&mut prepared)?;
-            crate::datamerge_link::prepare(&mut commands,cur,&es,&mut prepared)?;
-            crate::dbmerge::prepare(&mut commands,cur,&es,&mut prepared)?;
-            crate::datamerge_expr::prepare(&commands,cur,&es)?;
+            crate::psdlayers::prepare(&mut commands,cur,es).map_err(|e|refusal("psdlayers",e))?;
+            crate::clippaths::prepare(&mut commands,cur,es).map_err(|e|refusal("clipping",e))?;
+            crate::pdfcomments::prepare(&mut commands,cur,es,&mut prepared)?;
+            crate::datamerge_link::prepare(&mut commands,cur,es,&mut prepared)?;
+            crate::dbmerge::prepare(&mut commands,cur,es,&mut prepared)?;
+            crate::datamerge_expr::prepare(&commands,cur,es)?;
             if commands.iter().any(|c| matches!(c, Command::Registered(RegisteredCommand::FillPlaceholderText { .. }))) {
                 let mut data = es.data.clone();
-                sync_graphics(&mut es, &mut data);
+                sync_graphics(es, &mut data);
                 let (parts, path) = (es.editor.parts().clone(), es.path.clone());
                 crate::placeholder::prepare(&mut commands, &parts, |ed, story| {
                     let doc = folio_idml::read_parts(ed.parts(), &path, &data).map_err(|e| format!("IDML: {e:?}"))?;
@@ -377,7 +442,7 @@ fn run_inner(req: &Value, cur: &Session) -> Result<(Option<Session>, Value), Val
             es.editor.set_frame_spans(Editor::spans_of(folio_text::DocumentFrames::new(&cur.doc).frame_ids().copied(), &cur.layout));
             if commands.iter().any(|c| matches!(c, Command::Registered(RegisteredCommand::GenerateCaptions { .. }))) {
                 let mut data = es.data.clone();
-                sync_graphics(&mut es, &mut data);
+                sync_graphics(es, &mut data);
                 es.editor.set_caption_link_uris(data.links.into_iter().map(|(id, link)| (id, link.uri)).collect());
             }
             es.editor.set_font_records(commands.iter().flat_map(|c| -> Vec<_> { match c {
@@ -401,15 +466,15 @@ fn run_inner(req: &Value, cur: &Session) -> Result<(Option<Session>, Value), Val
             let outcome = if show { es.editor.preview_apply(label, &commands) } else if req["amend"] == true { es.editor.amend(&commands) } else { es.editor.apply(label, &commands) }
                 .map_err(|e| json!({"ok": false, "code": e.code, "error": e.message}))?;
             let fill_glyphs = prepared.fill_glyphs;
-            prepared.commit(&mut es);
+            prepared.commit(es);
             // a preview is only shown: what follows an edit (row heights, Auto-Size, variables) amends the last undo step, which
             // is not this change; the commit applies the commands for real and those follow then
             // placed or pasted text: characters its fonts lack take installed fonts that have them (glyphfill.rs)
-            let outcome = if preview_run { outcome } else { glyph_fill(&mut es, cur, outcome, &commands, fill_glyphs, &mut glyph_fonts) };
-            let outcome = if preview_run { outcome } else { row_heights(&mut es, cur, outcome) };
-            let outcome = if preview_run { outcome } else { auto_size(&mut es, cur, outcome) };
+            let outcome = if preview_run { outcome } else { glyph_fill(es, cur, outcome, &commands, fill_glyphs, &mut glyph_fonts) };
+            let outcome = if preview_run { outcome } else { row_heights(es, cur, outcome) };
+            let outcome = if preview_run { outcome } else { auto_size(es, cur, outcome) };
             let edited = commands.iter().any(|c| matches!(c, Command::EditTextVariable { .. }));
-            if preview_run { outcome } else if edited || commands.iter().any(|c| matches!(c, Command::InsertVariable { .. } | Command::Registered(RegisteredCommand::GenerateCaptions { live: true, .. }))) { variable_results(&mut es, cur, outcome, edited) } else { outcome }
+            if preview_run { outcome } else if edited || commands.iter().any(|c| matches!(c, Command::InsertVariable { .. } | Command::Registered(RegisteredCommand::GenerateCaptions { live: true, .. }))) { variable_results(es, cur, outcome, edited) } else { outcome }
         }
         "undo" => match es.editor.undo() {
             Some(o) => o,
@@ -434,12 +499,12 @@ fn run_inner(req: &Value, cur: &Session) -> Result<(Option<Session>, Value), Val
     };
     let edit_ms = t.elapsed().as_secs_f64() * 1000.0;
     if outcome.parts.is_empty() {
-        return Ok((None, reply(&es, &outcome, &[], edit_ms, 0.0, None)));
+        return Ok((None, reply(es, &outcome, &[], edit_ms, 0.0, None)));
     }
     let t2 = Instant::now();
     // A change the document cannot be read back from is taken back, so the editor and the
     // shown document never disagree.
-    let (next, info) = match rebuild(cur, &mut es, shared.clone()) {
+    let (next, info) = match rebuild(cur, es, shared.clone()) {
         Ok(next) => next,
         Err(e) => {
             if preview_run {
@@ -451,14 +516,33 @@ fn run_inner(req: &Value, cur: &Session) -> Result<(Option<Session>, Value), Val
         }
     };
     let pages = changed_pages(&cur.doc, &next.doc, &outcome);
+    if let Some((view,doc)) = &rights
+        && let Some(lost) = view["withdrawn"][doc]["pages"].as_array()
+        && cur.doc.spreads.iter().chain(&next.doc.spreads).flat_map(|s| &s.pages)
+            .any(|p| pages.contains(&p.index) && lost.iter().any(|id| id.as_str()==Some(&p.id))) {
+        if preview_run { let _ = es.editor.preview_cancel(); } else { es.editor.rollback(outcome, kind); }
+        es.inc = None;
+        return Err(refusal("readOnly", "할당이 종료된 페이지는 편집할 수 없습니다."));
+    }
     let rebuild_ms = t2.elapsed().as_secs_f64() * 1000.0;
-    let mut r = reply(&es, &outcome, &pages, edit_ms, rebuild_ms, Some(&info));
+    let mut r = reply(es, &outcome, &pages, edit_ms, rebuild_ms, Some(&info));
     if !glyph_fonts.is_empty() {
         r["glyphFonts"] = json!(glyph_fonts);
     }
     r["overset"] = json!(next.layout.overset.len());
     r["document"] = next.summary.clone();
     Ok((Some(next), r))
+}
+
+/// A command that writes a URL a link goes to: a new URL hyperlink, a changed hyperlink
+/// address, or a URL destination.
+fn changes_link_address(c: &Command) -> bool {
+    match c {
+        Command::Registered(RegisteredCommand::InsertHyperlink { .. } | RegisteredCommand::SetHyperlink { .. }) => true,
+        Command::Registered(RegisteredCommand::CreateHyperlinkDestination { kind, .. }) => kind == "url",
+        Command::Registered(RegisteredCommand::SetHyperlinkDestination { url, .. }) => !url.is_empty(),
+        _ => false,
+    }
 }
 
 /// Edits made to follow the composition, in the edit's undo step (`amend`): the outcome
@@ -726,8 +810,60 @@ fn light_data(d: &folio_idml::ReaderData) -> folio_idml::ReaderData {
 
 /// A session from the edited parts: the model read again (or updated), stories laid out again (those
 /// whose frames changed size without InDesign's saved lines), everything else shared.
+pub(super) fn external_session(cur: &Session, editor: Editor) -> Result<Session, String> {
+    session_with_source(cur, editor, None)
+}
+
+/// A collaboration change that names asset records the document does not hold yet: the records
+/// join the document before it is read, so the new parts never show a missing link.
+pub(super) fn external_session_with_references(cur: &Session, editor: Editor, references: &[folio_project::format::Reference]) -> Result<Session, String> {
+    session_with(cur, editor, None, references)
+}
+
+/// Registers a project file record the parts may link to, with where the file is on this
+/// machine, so a graphic switched to it draws and saves at once (`sync_graphics`).
+pub(super) fn register_reference(g: &mut Graphics, root: &Path, r: &folio_project::format::Reference) {
+    if !g.references.iter().any(|old| old.id == r.id) {
+        g.references.push(r.clone());
+    }
+    let Some(path) = r.path.as_ref().map(|p| p.to_native(root)) else { return };
+    let time = std::fs::metadata(&path).ok().and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs_f64());
+    g.placed_sources.entry(r.id.clone()).or_insert_with(|| folio_idml::LinkOverride {
+        uri: folio_project::paths::file_uri(&path),
+        stamp: Some((r.bytes, time)),
+    });
+}
+
+pub(super) fn session_with_source(cur: &Session, editor: Editor, source: Option<crate::version_history::RestoreSource>) -> Result<Session, String> {
+    session_with(cur, editor, source, &[])
+}
+
+fn session_with(cur: &Session, editor: Editor, source: Option<crate::version_history::RestoreSource>, references: &[folio_project::format::Reference]) -> Result<Session, String> {
+    let previous = lock_for_read(cur.edit.as_ref().ok_or("편집할 수 없는 문서입니다.")?);
+    let mut restored = previous.restored.clone();
+    if let Some(source) = source { restored.insert(&editor, source)?; }
+    let mut graphics = previous.graphics.clone();
+    if !references.is_empty() {
+        let g = graphics.as_mut().ok_or("편집할 수 없는 문서입니다.")?;
+        let f = cur.folio.as_ref().ok_or("편집할 수 없는 문서입니다.")?;
+        for r in references {
+            register_reference(g, &f.opened.project.root, r);
+        }
+    }
+    let next = Arc::new(Mutex::new(EditState {
+        access_snapshot: previous.access_snapshot.clone(), editor, restored, graphics, data:previous.data.clone(), path:previous.path.clone(),
+        saved_rev:previous.saved_rev, table_views:previous.table_views.clone(),
+        inc:None, settings_cache:Default::default(), autosize:Default::default(),
+    }));
+    drop(previous);
+    let mut candidate = lock_for_read(&next);
+    Ok(rebuild(cur, &mut candidate, next.clone())?.0)
+}
+
 fn rebuild(cur: &Session, es: &mut EditState, shared: Shared) -> Result<(Session, RebuildInfo), String> {
     let t0 = Instant::now();
+    if es.restored.switch(&es.editor, &mut es.data, &mut es.graphics)? { es.inc = None; }
     // copies of placed graphics in a .folio: their records, link locations and previews
     let mut data = light_data(&es.data);
     sync_graphics(es, &mut data);
@@ -828,6 +964,24 @@ fn changed_pages(old: &folio_model::Document, new: &folio_model::Document, o: &O
     out.into_iter().collect()
 }
 
+/// A remote change replaces the editor snapshot. Use the same redraw and undo information
+/// as a local edit, including pages that contained a removed object before the change.
+pub(super) fn external_edit_reply(old: &Session, new: &Session) -> Option<Value> {
+    let previous = lock_for_read(old.edit.as_ref()?);
+    let current = lock_for_read(new.edit.as_ref()?);
+    let before = previous.editor.part_revs();
+    let after = current.editor.part_revs();
+    let parts = before.keys().chain(after.keys())
+        .filter(|part| before.get(*part) != after.get(*part))
+        .collect::<BTreeSet<_>>().into_iter().cloned().collect();
+    let outcome = Outcome { rev: current.editor.rev(), parts, ..Outcome::default() };
+    let pages = changed_pages(&old.doc, &new.doc, &outcome);
+    let mut result = reply(&current, &outcome, &pages, 0.0, 0.0, None);
+    result["document"] = new.summary.clone();
+    result["overset"] = json!(new.layout.overset.len());
+    Some(result)
+}
+
 fn spread_shows(s: &folio_model::Spread, stories: &BTreeSet<&str>) -> bool {
     fn walk(items: &[folio_model::PageItem], stories: &BTreeSet<&str>) -> bool {
         items.iter().any(|it| it.text_frame().is_some_and(|f| stories.contains(f.story.as_str())) || match &it.kind {
@@ -840,7 +994,11 @@ fn spread_shows(s: &folio_model::Spread, stories: &BTreeSet<&str>) -> bool {
 
 /// For saving: each touched part's text, or None when it was removed.
 pub fn part_changes(es: &EditState) -> BTreeMap<String, Option<String>> {
-    es.editor.touched().iter().map(|p| (p.clone(), es.editor.part(p).map(str::to_owned))).collect()
+    part_changes_if(es, |_| true)
+}
+
+pub(crate) fn part_changes_if(es: &EditState, mut include: impl FnMut(&str) -> bool) -> BTreeMap<String, Option<String>> {
+    es.editor.touched().iter().filter(|p| !p.starts_with("folio/") && include(p)).map(|p| (p.clone(), es.editor.part(p).map(str::to_owned))).collect()
 }
 
 /// The saved-lines sidecar without the stories that are composed afresh now.
@@ -867,7 +1025,10 @@ pub fn state(s: &Session) -> Value {
         Some(shared) => {
             let broken = shared.is_poisoned();
             let es = lock_for_read(shared);
-            let read_only = s.folio.as_ref().is_some_and(|f| f.read_only());
+            let read_only = s.folio.as_ref().is_some_and(|f| f.read_only()) || match participant_access(s, &es) {
+                Ok(Some((view,doc))) => !folio_collab::net::participant::access::writable(&view,&doc),
+                Ok(None) => false, Err(_) => true,
+            };
             json!({"editable": !read_only && !broken, "broken": broken, "rev": es.editor.rev(), "undo": es.editor.undo_label(), "redo": es.editor.redo_label(),
                    "dirty": es.editor.version() != es.saved_rev, "saveable": s.folio.is_some(), "history": history(&es)})
         }

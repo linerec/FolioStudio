@@ -5,6 +5,7 @@ mod fonts;
 mod graphics;
 mod parts;
 mod reader;
+mod returned;
 
 pub(super) use graphics::graphics_of;
 
@@ -30,7 +31,7 @@ pub fn plan(project: &Project, document: &RelPath, p: &Prepared<'_>) -> Plan {
 
     let mut files = PlannedFiles::new(root, &assets);
     let reader = reader::ReaderFiles::new(p, &assets, &mut warnings);
-    let (gplans, counts) = graphics::plan(p, &reader, &mut files);
+    let (gplans, counts) = graphics::plan(p, &reader, &mut files, &returned::read(project, p));
     let parts::Parts { other_files, uris, differences } = parts::plan(p, &gplans, &mut files, &mut warnings);
     let (font_rows, font_counts) = fonts::plan(project, p, &fonts_dir, &mut files);
     let PlannedFiles { items, renamed, .. } = files;

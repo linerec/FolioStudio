@@ -232,3 +232,188 @@ edit.index.bookEntry	edit/src/indexes/entries.rs	책 문서의 색인 항목이 
 edit.index.importNone	edit/src/indexes/import.rs;server/src/bookindex.rs	가져올 주제가 없습니다: {document}
 server.index.importProject	server/src/bookindex.rs	주제는 같은 프로젝트의 다른 문서에서 가져옵니다
 server.index.importSelf	server/src/bookindex.rs	지금 문서에서는 주제를 가져올 수 없습니다
+server.edit.rolledBack	server/src/edit.rs	편집 중 오류가 발생해 변경을 되돌렸습니다
+server.recovery.interval	server/src/recovery/command.rs	0 이상의 정수를 입력하세요
+server.recovery.openChanged	server/src/recovery/command.rs	열린 문서가 바뀌었습니다
+server.recovery.readOnly	server/src/recovery/command.rs	읽기 전용 문서입니다
+server.recovery.generation	server/src/recovery/command.rs	복구 판 번호가 필요합니다
+server.recovery.newer	server/src/recovery/command.rs	복구본이 바뀌었습니다. 목록을 다시 여세요.
+server.recovery.inUse	server/src/recovery/command.rs	다른 창에서 사용하는 문서입니다
+server.recovery.saveFirst	server/src/recovery/command.rs	열린 문서를 먼저 저장하거나 닫으세요
+server.recovery.identity	server/src/recovery/command.rs	복구본의 문서 ID가 다릅니다
+server.recovery.path	server/src/recovery/command.rs	잘못된 문서 경로
+server.recovery.userOnly	server/src/recovery/command.rs	사용자 전용 명령입니다
+server.recovery.missingField	server/src/recovery/command.rs	{key} 값이 필요합니다
+server.recovery.cleanup	server/src/project.rs	문서는 저장했지만 복구본을 지우지 못했습니다.
+server.recovery.dataFolder	server/src/recovery.rs	사용자 데이터 폴더가 없습니다
+server.recovery.invalidId	server/src/recovery.rs	잘못된 문서 ID
+collab.busy	collab/src/net/commands.rs	협업 요청을 처리 중입니다. 다시 시도하십시오.
+collab.spaceAlreadyOpen	collab/src/net/commands.rs	열려 있는 협업 공간이 있습니다.
+collab.openSubmission	collab/src/net/commands.rs;collab/src/net/participant.rs	제출할 문서의 작업 사본을 여십시오.
+collab.unknownRegion	collab/src/net/commands.rs;collab/src/net/settings.rs	선택한 협업 지역을 찾을 수 없습니다.
+collab.queueFull	collab/src/net/commands.rs	처리 중인 협업 요청이 많습니다. 잠시 후 다시 시도하십시오.
+collab.authenticationFailed	collab/src/net/connection.rs	협업 연결을 인증할 수 없습니다.
+collab.checkInput	collab/src/net/host/admin.rs	입력한 정보를 확인하십시오.
+collab.participantName	collab/src/net/host/admin.rs	참여자 이름을 입력하십시오.
+collab.transferLimit	collab/src/net/host/delivery.rs	협업 보관함의 전송 크기를 초과했습니다.
+collab.assignmentChanged	collab/src/net/host/document/review.rs	할당 개체가 변경되어 이 제출 버전을 복원할 수 없습니다.
+collab.conflictResolved	collab/src/net/host/document/review.rs	이미 다른 버전으로 해결한 충돌입니다.
+collab.originalPosition	collab/src/net/host/document/review.rs	이 개체의 원래 위치를 확인할 수 있는 문서 버전이 없습니다.
+collab.spaceChanged	collab/src/net/host/document.rs	협업 공간이 변경되었습니다. 다시 시도하십시오.
+collab.changesQueued	collab/src/net/host/document.rs	처리를 기다리는 변경이 많습니다. 잠시 후 다시 시도하십시오.
+collab.documentTimeout	collab/src/net/host/document.rs	문서 응답을 기다리는 시간이 지났습니다.
+collab.documentChanged	collab/src/net/host/milestone.rs;server/src/version_history/restore.rs	문서가 변경되었습니다. 다시 시도하십시오.
+collab.awaitingSignature	collab/src/net/host/milestone.rs	참여자 기기의 제출 서명을 기다리고 있습니다.
+collab.secureRandom	collab/src/net/host/state.rs	보안 난수를 만들 수 없습니다.
+collab.spaceInUse	collab/src/net/host/state.rs	다른 엔진이 이 프로젝트의 협업 공간을 사용 중입니다.
+collab.spaceExists	collab/src/net/host/state.rs	이 프로젝트에 이미 협업 공간이 있습니다.
+collab.unavailable	collab/src/net/host.rs	협업 공간 또는 요청한 항목을 사용할 수 없습니다.
+collab.requestFailed	collab/src/net/host.rs	협업 요청을 처리할 수 없습니다.
+collab.migrationInProgress	collab/src/net/host.rs	지역 이동이 끝난 후 협업 공간을 종료하십시오.
+collab.connectionPort	collab/src/net/host.rs	현재 협업 연결에 사용 중인 포트를 지정하십시오.
+collab.spaceClosing	collab/src/net/host.rs	협업 공간을 종료하고 있습니다.
+collab.noRelay	collab/src/net/host.rs	이용 가능한 중계 서버가 없습니다.
+collab.projectReverted	collab/src/net/mod.rs	협업 프로젝트가 이전 버전으로 돌아갔습니다. 최근 프로젝트 사본을 확인하십시오.
+collab.transferQueueFull	collab/src/net/participant/outgoing.rs	전송 대기 공간이 부족합니다.
+collab.historyAccess	collab/src/net/participant/projection.rs	현재 할당에서 이 버전 기록을 열 수 없습니다.
+collab.sendingEdits	collab/src/net/participant/projection.rs	작업 사본의 편집을 전송 중입니다.
+collab.applyAfterSync	collab/src/net/participant/projection.rs	작업 사본의 편집을 확인한 후 최신 변경을 적용합니다.
+collab.connectionFailed	collab/src/net/participant/route.rs	협업 공간에 연결할 수 없습니다.
+collab.requestDenied	collab/src/net/participant/route.rs	협업 요청이 거절되었습니다.
+collab.workingCopyInUse	collab/src/net/participant.rs	다른 엔진이 이 작업 사본을 사용 중입니다.
+collab.hostMismatch	collab/src/net/participant.rs	저장된 호스트 인증 정보가 초대와 다릅니다.
+collab.assignedObjectMissing	collab/src/net/participant.rs	할당된 개체를 찾을 수 없습니다. 동기화 상태를 확인하십시오.
+collab.spaceClosed	collab/src/net/participant.rs	종료된 협업 공간입니다.
+collab.reconnectHost	collab/src/net/participant.rs	호스트에 연결한 후 다시 시도하십시오.
+collab.secureRelayAddress	collab/src/net/settings.rs	보안 중계 서버 주소를 입력하십시오.
+collab.credentialStore	collab/src/net/vault.rs	시스템 자격 증명 보관함을 사용할 수 없습니다.
+collab.appRequired	server/src/request_loop/collaboration.rs	앱에서만 사용할 수 있는 협업 명령입니다.
+collab.readProject	server/src/request_loop/collaboration.rs	프로젝트를 읽을 수 없습니다.
+collab.openProjectDocument	server/src/request_loop/collaboration.rs;server/src/version_history/commands.rs;server/src/version_history/preview.rs;server/src/version_history/release.rs;server/src/version_history/restore.rs	프로젝트 문서를 열어 주세요.
+collab.projectReadOnly	server/src/request_loop/collaboration.rs	읽기 전용 프로젝트입니다.
+collab.openWorkingCopy	server/src/request_loop/collaboration.rs	제출할 작업 사본을 열어 주세요.
+collab.finishEditing	server/src/request_loop/collaboration.rs	편집을 마친 다음 제출해 주세요.
+collab.documentNotEditable	server/src/request_loop/collaboration.rs	편집할 수 없는 문서입니다.
+collab.engineClosed	server/src/request_loop/collaboration.rs	문서 엔진이 종료되었습니다.
+collab.externalChange	server/src/request_loop/collaboration.rs	문서 파일이 외부에서 변경되었습니다. 저장할 버전을 확인해 주세요.
+collab.fileStatus	server/src/request_loop/collaboration.rs	문서 파일의 상태를 확인할 수 없습니다.
+collab.openEditable	server/src/request_loop/collaboration.rs	편집할 수 있는 프로젝트 문서를 열어 주세요.
+collab.closePreview	server/src/request_loop/collaboration.rs	문서 미리보기가 끝난 후 다시 시도해 주세요.
+collab.openDocumentChanged	server/src/request_loop/collaboration.rs;server/src/edit.rs	열려 있는 문서가 바뀌었습니다.
+collab.saveFailed	server/src/request_loop/collaboration.rs	문서를 저장하지 못했습니다.
+collab.specificCopy	server/src/request_loop/collaboration.rs	해당 작업 사본을 열어 주세요.
+collab.reportFont	server/src/version_history/activity_report.rs	보고서에 사용할 글꼴을 찾을 수 없습니다.
+collab.reportBody	server/src/version_history/activity_report.rs	보고서 본문을 만들 수 없습니다.
+collab.reportOverset	server/src/version_history/activity_report.rs	보고서에 배치하지 못한 텍스트가 있습니다.
+collab.reportPath	server/src/version_history/activity_report.rs	프로젝트 내 보고서 경로를 입력해 주세요.
+collab.openProject	server/src/version_history/activity_report.rs	프로젝트를 열어 주세요.
+collab.reportFilename	server/src/version_history/activity_report.rs	CSV 또는 PDF 파일 이름을 입력해 주세요.
+collab.assetChanged	server/src/version_history/assets.rs	자산이 변경되었습니다. 다시 확인해 주세요.
+collab.versionMissing	server/src/version_history/commands.rs	이 문서에서 버전을 찾을 수 없습니다.
+collab.hostOnly	server/src/version_history/commands.rs;server/src/disk_change/shared.rs	호스트에서 사용할 수 있습니다.
+collab.versionMetadata	server/src/version_history/commands.rs;server/src/version_history/copy.rs;server/src/version_history/preview.rs;server/src/version_history/restore.rs	버전에 문서 정보가 없습니다.
+collab.cleanupInApp	server/src/version_history/commands.rs	프로젝트 기록 정리는 앱에서 실행해 주세요.
+collab.openDocument	server/src/version_history/commands.rs;server/src/version_history/release.rs;server/src/version_history/restore.rs	문서를 열어 주세요.
+collab.documentName	server/src/version_history/copy.rs	프로젝트 안의 문서 이름을 입력해 주세요.
+collab.duplicateName	server/src/version_history/copy.rs	같은 이름의 문서가 있습니다.
+collab.documentStructure	server/src/version_history/copy.rs	문서 구조를 찾을 수 없습니다.
+collab.checkDocumentName	server/src/version_history/preview.rs	문서 이름을 확인해 주세요.
+collab.versionIdMismatch	server/src/version_history/preview.rs	버전의 문서 ID가 다릅니다.
+collab.noDocumentName	server/src/version_history/preview.rs	문서 이름이 없습니다.
+collab.readDocumentPath	server/src/version_history/preview.rs	문서 경로를 읽을 수 없습니다.
+collab.previewReplaced	server/src/version_history/preview.rs	다른 미리보기가 열렸습니다.
+collab.previewClosed	server/src/version_history/preview.rs	미리보기가 닫혔습니다.
+collab.previewReadOnly	server/src/version_history/preview.rs	버전 미리보기는 읽기 전용입니다.
+collab.outputLocation	server/src/version_history/release.rs	출력 위치를 선택해 주세요.
+collab.outputInsideProject	server/src/version_history/release.rs	프로젝트 안의 출력 위치를 선택해 주세요.
+collab.pdfFilename	server/src/version_history/release.rs	PDF 파일 이름을 입력해 주세요.
+collab.createPackage	server/src/version_history/release.rs	패키지를 만들 수 없습니다.
+collab.missingOutputList	server/src/version_history/release.rs	출력 파일 목록이 없습니다.
+collab.missingOutputName	server/src/version_history/release.rs	출력 파일 이름이 없습니다.
+collab.packageIncomplete	server/src/version_history/release.rs	패키지에 실패한 항목이 있어 출고 버전을 만들 수 없습니다.
+collab.missingReleaseInfo	server/src/version_history/release.rs	이 버전에는 출고 파일 정보가 없습니다.
+collab.selectOutput	server/src/version_history/release.rs	PDF 또는 패키지를 선택해 주세요.
+collab.useProjectOutput	server/src/version_history/release.rs	프로젝트 안의 출력 위치를 사용해 주세요.
+collab.selectRestoreItem	server/src/version_history/restore.rs	복원할 항목을 선택해 주세요.
+collab.checkItemId	server/src/version_history/restore.rs	항목 ID를 확인해 주세요.
+collab.missingAssignment	server/src/version_history/restore.rs	문서의 할당을 찾을 수 없습니다.
+collab.selectStory	server/src/version_history/restore.rs	글 흐름을 선택해 주세요.
+collab.restoreObjectMissing	server/src/version_history/restore.rs	복원할 개체 또는 글 흐름을 찾을 수 없습니다.
+collab.pageVersionRequired	server/src/version_history/restore.rs	페이지 복원에는 버전이 필요합니다.
+collab.restorePageMissing	server/src/version_history/restore.rs	복원할 페이지를 찾을 수 없습니다.
+collab.recreatePage	server/src/version_history/restore.rs	현재 문서에 없는 페이지를 다시 만들지 선택해 주세요.
+collab.restoreScope	server/src/version_history/restore.rs	복원 범위를 확인해 주세요.
+collab.selectChange	server/src/version_history/restore.rs	세부 변경을 선택해 주세요.
+collab.selectChangeItem	server/src/version_history/restore.rs	세부 변경에서는 개체 또는 글 흐름을 선택해 주세요.
+collab.changeMissing	server/src/version_history/restore.rs	세부 변경을 찾을 수 없습니다.
+collab.locationMissing	server/src/version_history/restore.rs	현재 문서에서 위치를 확인할 수 없습니다. 버전을 선택해 주세요.
+collab.changeItemMissing	server/src/version_history/restore.rs	이 세부 변경에 선택한 항목이 없습니다.
+collab.changeSide	server/src/version_history/restore.rs	변경 전 또는 변경 후를 선택해 주세요.
+collab.deletedStory	server/src/version_history/restore.rs	글 흐름을 삭제한 시점은 문서 버전에서 복원해 주세요.
+collab.restoreFromVersion	server/src/version_history/restore.rs	이 세부 변경은 문서 버전에서 복원해 주세요.
+collab.restoreOnHost	server/src/version_history/restore.rs	호스트에서 복원해 주세요.
+collab.readOnlyDocument	server/src/version_history/restore.rs	읽기 전용 문서입니다.
+collab.openSpaceAsHost	server/src/version_history/restore.rs	협업 공간을 호스트로 연 뒤 복원해 주세요.
+collab.restoreDocumentChanged	server/src/version_history/restore.rs	복원 중 문서가 변경되었습니다. 다시 시도하십시오.
+collab.pageStructure	server/src/version_history/selection.rs	문서의 페이지 구조를 읽을 수 없습니다.
+collab.spreadChanged	server/src/version_history/selection.rs	대상 스프레드가 변경되었습니다. 스프레드의 페이지를 함께 선택해 주세요.
+collab.objectExists	server/src/version_history/selection.rs	개체가 이미 문서에 있습니다.
+collab.threadChanged	server/src/version_history/selection.rs	텍스트 프레임의 연결이 변경되었습니다.
+collab.documentInfo	server/src/version_history/sources.rs	문서 정보를 찾을 수 없습니다.
+collab.otherDocument	server/src/version_history/sources.rs	다른 문서의 버전입니다.
+collab.sharedAsset	server/src/version_history/sources.rs	다른 개체와 공유한 자산이 변경되었습니다. 문서 전체를 복원해 주세요.
+collab.restoreData	server/src/version_history/sources.rs	복원 자료를 찾을 수 없습니다.
+collab.keyFile	collab-proto/src/key_file.rs	호스트 키 파일과 비밀번호를 확인하십시오.
+collab.keyLocation	collab/src/net/host/transfer.rs	프로젝트 폴더 밖의 키 파일을 선택하십시오.
+collab.hostRetired	collab/src/net/host/transfer.rs	이 협업 공간의 호스트가 다른 기기로 이전되었습니다.
+collab.hostConfirm	collab/src/net/participant/route.rs	계속하려면 호스트 기기 변경을 확인하십시오.
+collab.previousCopy	collab/src/net/participant/reconnect.rs	같은 문서의 이전 협업 공간에서 받은 작업 사본을 선택하십시오.
+collab.cleanupDocument	history/src/asset_cleanup.rs	문서 위치를 확인한 뒤 자산을 정리하십시오.
+collab.cleanupHistory	history/src/asset_cleanup.rs	버전 기록을 복구한 뒤 자산을 정리하십시오.
+collab.recoveryHash	history/src/asset_cleanup.rs	복구 사본의 자산 해시가 일치하지 않습니다.
+collab.assetLocation	history/src/asset_cleanup.rs	자산 저장 위치를 확인하십시오.
+collab.cleanupChanged	history/src/asset_cleanup.rs	정리할 자산이 변경되었습니다. 다시 확인하십시오.
+collab.diskAgain	server/src/disk_change/shared.rs	문서가 다시 변경되었습니다.
+collab.externalVersion	server/src/disk_change/shared.rs	외부 변경 버전을 선택해 주세요.
+collab.diskVersion	server/src/disk_change/shared.rs	이 문서의 버전을 선택해 주세요.
+collab.projectVersion	server/src/disk_change/shared.rs	이 프로젝트의 문서 버전을 선택해 주세요.
+collab.diskChoice	server/src/disk_change/shared.rs	처리 방법을 선택해 주세요.
+collab.copyName	server/src/disk_change/shared.rs	프로젝트 안에 새 문서 이름을 지정해 주세요.
+collab.externalDigest	server/src/disk_change/archive.rs	기록의 SHA-256 값이 일치하지 않습니다.
+collab.accessRemoved	collab/src/net/connection.rs;collab/src/net/participant.rs	참여 권한이 해제되었습니다.
+collab.pendingChanged	collab/src/net/host.rs	참여자의 전송 대기 상태가 바뀌었습니다. 다시 확인하십시오.
+collab.checkThreads	collab/src/net/host/admin.rs	문서의 할당 범위와 텍스트 연결을 다시 확인하십시오.
+collab.observedFileChanged	collab/src/net/host/files.rs;collab/src/net/participant/files.rs;collab/src/store/blobs.rs	확인한 뒤 파일이 변경되었습니다. 다시 검사하십시오.
+collab.confirmCopyRemoval	collab/src/net/participant.rs	전송 대기가 0건인지 확인한 후 작업 사본 삭제를 확인하십시오.
+collab.closeWorkingCopy	collab/src/net/working_copy.rs	다른 문서를 연 후 작업 사본을 삭제하십시오.
+collab.copyInUse	collab/src/net/working_copy.rs	다른 창에서 작업 사본을 사용하고 있습니다.
+collab.syncBeforeRemoval	collab/src/net/working_copy.rs	전송 대기 중인 변경이 있습니다. 동기화한 후 다시 시도하십시오.
+collab.textLinksChanged	edit/src/ops/threading.rs	텍스트 연결이 변경되었습니다. 할당 범위를 다시 확인하십시오.
+collab.workingCopyPermissions	server/src/edit.rs	작업 사본의 편집 권한을 확인할 수 없습니다.
+collab.workingCopyReadOnly	server/src/edit.rs	편집 권한이 없는 작업 사본입니다.
+collab.pageWithdrawn	server/src/edit.rs	할당이 종료된 페이지는 편집할 수 없습니다.
+collab.moveOutsideAssignment	server/src/edit/drag_scope.rs	할당된 페이지와 그 옆 대지 안에서만 개체를 이동할 수 있습니다.
+collab.linkHostOnly	server/src/edit.rs	링크 주소는 호스트만 바꿀 수 있습니다.
+collab.openFileChanged	server/src/request_loop/collaboration.rs	열린 문서의 파일이 변경되었습니다.
+collab.missingPageVersion	server/src/version_history/selection.rs	삭제된 페이지의 원본 버전을 찾을 수 없습니다.
+collab.restoreIdConflict	server/src/version_history/selection.rs	복원할 개체의 식별자가 현재 문서와 겹칩니다.
+collab.restoreOtherPages	server/src/version_history/selection.rs	복원하면 다른 페이지의 개체도 바뀝니다.
+collab.pageExists	collab/src/net/host/document/review.rs	페이지가 이미 문서에 있습니다. 호스트 상태를 유지하십시오.
+collab.layoutHeld	collab/src/net/host/document/review.rs	할당이 해제되었거나 다른 사람에게 넘어갔거나 참여자가 나가서 제출을 자동으로 적용하지 않습니다. 기준 페이지만 복원하거나 호스트 상태를 유지하십시오.
+collab.layoutRestoreFailed	collab/src/net/host/document/review.rs	복원한 페이지에 배치 명령을 적용할 수 없습니다({operation} {object}: {reason}). 아무것도 바꾸지 않았습니다.
+collab.pageBaseMissing	collab/src/net/host/document/review.rs	제출의 기준이 된 페이지 버전을 기록에서 찾을 수 없습니다. 호스트 상태를 유지하십시오.
+collab.waitingForAsset	collab/src/net/participant/projection.rs	그림 파일을 받는 중입니다.
+collab.versionNoFrame	collab/src/net/participant/new_version.rs	이 그림을 사용하는 할당된 프레임이 없습니다.
+collab.versionOpenCopy	collab/src/net/participant/new_version.rs;collab/src/net/commands.rs	새 버전을 보낼 작업 사본을 여십시오.
+collab.versionSameAsHost	collab/src/net/participant/new_version.rs	그림이 호스트 버전과 같습니다.
+collab.versionTextOnly	collab/src/net/participant/new_version.rs	텍스트 편집 할당에서는 그림의 새 버전을 보낼 수 없습니다.
+collab.keptUnsupported	collab/src/net/host/admin.rs	이 텍스트에는 문단 단위로 나눌 수 없는 내용이 있어 연결을 유지한 채 할당할 수 없습니다.
+collab.keptSplit	collab/src/net/host/admin.rs	할당하지 않은 페이지를 사이에 두고 이어지는 텍스트는 연결을 유지한 채 할당할 수 없습니다.
+collab.keptOverlap	collab/src/net/host/admin.rs	이 텍스트의 같은 문단이 이미 다른 할당에 있습니다.
+edit.text.unsupportedElement	edit/src/text/wrappers.rs	이 글에는 편집할 수 없는 요소({tag})가 있어 원문을 보존했습니다.
+edit.text.metadata	edit/src/text.rs	글 사이의 추가 정보를 보존하기 위해 이 편집을 적용할 수 없습니다.
+edit.text.computedReference	edit/src/hyperlinks/text_edit.rs	상호 참조의 글은 자동으로 만들어져 직접 편집할 수 없습니다.
+edit.text.trackingAuthor	edit/src/text/track_edit.rs	변경 추적을 켠 글을 편집하려면 사용자 이름과 날짜가 필요합니다.
+edit.text.linkRange	edit/src/hyperlinks/nodes.rs	링크 위치를 지정하려면 중간에 다른 개체가 없는 연속된 글자 범위가 필요합니다.
+collab.groupOutsideAssignment	server/src/edit/drag_scope.rs	그룹을 변경하려면 그룹 안의 모든 개체가 같은 레이아웃 할당에 있어야 합니다.
+collab.trackedRecordProtected	collab/src/net/host/document/review.rs	기존 변경 기록을 유지할 수 없습니다.

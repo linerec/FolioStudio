@@ -65,7 +65,13 @@ pub(super) fn set_stroke(w: &mut Work<'_>, ids: &[String], c: &StrokeChange) -> 
     if c.kind.as_deref().is_some_and(|k| !k.starts_with("StrokeStyle/") && !["DashedStrokeStyle/","DottedStrokeStyle/","StripedStrokeStyle/"].iter().any(|prefix|k.starts_with(prefix))) {
         return bad("a stroke type is a stroke style");
     }
-    if let Some(kind)=&c.kind { let(t,ix)=swatches::scan(w,"Resources/Graphic.xml")?;if ix.by_self(&t,kind).is_none(){return bad("unknown stroke style");} }
+    if let Some(kind) = &c.kind {
+        if !ids.is_empty() {
+            default_resources::ensure(w, &folio_idml::default_resources::STROKES)?;
+        }
+        let (t, ix) = swatches::scan(w, "Resources/Graphic.xml")?;
+        if ix.by_self(&t, kind).is_none() { return bad("unknown stroke style"); }
+    }
     for id in ids {
         let (part, ix, i) = w.find(id)?;
         let t = w.text(&part)?.to_owned();

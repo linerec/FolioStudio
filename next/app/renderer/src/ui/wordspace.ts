@@ -11,16 +11,50 @@ type Edit = (label: string, commands: EditCommand[]) => unknown;
 /** Word spaces: the space, the no-break and the fixed-width spaces InDesign inserts (en, em, thin, hair, figure, punctuation, sixth, quarter, third). */
 const SPACE = /[   -  　]/;
 const MAX = 2000;
+// Keep range queries short even when the spaces are far apart.
+const FORMAT_SPAN = 64;
+
+function* wordSpaceGroups(text: string, range: Range) {
+  let at = 0;
+  let count = 0;
+  let group: number[] = [];
+  // Engine offsets count Unicode code points, including characters before the selection.
+  for (const character of text) {
+    if (at >= range.end) break;
+    if (at >= range.start && SPACE.test(character)) {
+      if (group.length && at - group[0] >= FORMAT_SPAN) {
+        yield group;
+        group = [];
+      }
+      group.push(at);
+      if (++count === MAX) break;
+    }
+    at++;
+  }
+  if (group.length) yield group;
+}
+
+async function readTracking(story: string, start: number, end: number) {
+  const { format } = await textFormat(story, start, end);
+  return typeof format.tracking === 'number' ? format.tracking : null;
+}
 
 export async function stepWordSpaces(range: Range, step: number, edit: Edit): Promise<number> {
-  const text = (await textStory(range.story)).text.slice(range.start, range.end);
+  const { text } = await textStory(range.story);
   const commands: EditCommand[] = [];
-  for (let i = 0; i < text.length && commands.length < MAX; i++) {
-    if (!SPACE.test(text[i])) continue;
-    const at = range.start + i;
-    const { format } = await textFormat(range.story, at, at + 1);
-    const now = typeof format.tracking === 'number' ? format.tracking : 0;
-    commands.push({ op: 'textFormat', story: range.story, start: at, end: at + 1, props: { tracking: Math.max(-1000, Math.min(10000, Math.round((now + step) * 1e4) / 1e4)) } });
+  let inconclusiveGroups = 0;
+  for (const group of wordSpaceGroups(text, range)) {
+    let shared: number | null = null;
+    // A style boundary may affect just one group. After two misses, use single-space reads.
+    if (inconclusiveGroups < 2 && group.length > 1) {
+      shared = await readTracking(range.story, group[0], group[group.length - 1] + 1).catch(() => null);
+      inconclusiveGroups = shared === null ? inconclusiveGroups + 1 : 0;
+    }
+    for (const at of group) {
+      const now = shared ?? await readTracking(range.story, at, at + 1) ?? 0;
+      const tracking = Math.max(-1000, Math.min(10000, Math.round((now + step) * 1e4) / 1e4));
+      commands.push({ op: 'textFormat', story: range.story, start: at, end: at + 1, props: { tracking } });
+    }
   }
   if (commands.length) await edit(step > 0 ? tr('낱말 간격 늘리기') : tr('낱말 간격 줄이기'), commands);
   return commands.length;

@@ -37,7 +37,7 @@ pub(crate) fn element(w: &mut Work<'_>, pic: &Picture) -> Result<String, EditErr
     if !(pic.width.is_finite() && pic.height.is_finite() && pic.width > 0.0 && pic.height > 0.0) {
         return Err(EditError::new("invalid", "그림의 크기가 올바르지 않습니다"));
     }
-    let (frame, graphic, link) = (w.new_id(), w.new_id(), w.new_id());
+    let (frame, graphic, link) = (w.new_id()?, w.new_id()?, w.new_id()?);
     // InDesign names the embedded link after the graphic's id in decimal
     let number = u64::from_str_radix(graphic.trim_start_matches(|c: char| !c.is_ascii_hexdigit()), 16).unwrap_or(0);
     let mut source = read_source(&bytes, &pic.format, format!("file:Image{number}.{}", match pic.format.as_str() { "JPEG" => "JPG".to_owned(), "TIFF" => "TIF".to_owned(), f => f.to_owned() }))?;

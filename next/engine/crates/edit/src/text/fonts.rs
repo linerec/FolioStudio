@@ -16,7 +16,7 @@ pub(super) fn register(w: &mut Work<'_>, props: &BTreeMap<String, Value>) -> Res
     let family_id = existing.and_then(|i| ix.attr(text,i,"Self")).map(str::to_owned);
     let at = existing.map(|i| ix.nodes[i].close_start).unwrap_or_else(||
         (0..ix.nodes.len()).find(|&i| ix.local(text,i)=="CompositeFont").map(|i|ix.nodes[i].start).unwrap_or(ix.nodes[0].close_start));
-    let family_id = family_id.unwrap_or_else(|| w.new_id());
+    let family_id = family_id.map(Ok).unwrap_or_else(|| w.new_id())?;
     let name = record.get("Name").ok_or_else(|| EditError::new("invalid", "font name required"))?;
     let attrs = record.iter().map(|(k,v)|format!(" {k}=\"{}\"",escape(v))).collect::<String>();
     let font = format!("<Font Self=\"{}\"{attrs} />\n", escape(&format!("{family_id}Fontn{name}")));

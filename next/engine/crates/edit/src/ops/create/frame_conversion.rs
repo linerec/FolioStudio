@@ -1,6 +1,6 @@
 //! Convert an existing shape to a text frame or restore its shape when the story is empty.
 use super::{
-    EditError, INCOPY_SPACED, Index, Mat, Work, check_item, delete_story, element_span, find_tag,
+    EditError, INCOPY_SPACED, Index, Mat, PathPoint, Work, check_item, delete_story, element_span, find_tag,
     new_story, own_bounds, own_path, raw, resolved_child, story_copy, text_preferences, textframe,
 };
 
@@ -87,7 +87,7 @@ pub(in crate::ops) fn to_text_frame(w: &mut Work<'_>, id: &str) -> Result<(), Ed
     let dm = w.text("designmap.xml")?.to_owned();
     let dx = Index::scan(&dm).map_err(|e| EditError::new("xml", e))?;
     let di = find_tag(&dx, &dm, "Document")?;
-    let story = w.new_id();
+    let story = w.new_id()?;
     let text = new_story(&px, &prefs, &sx, &styles, &story, dx.attr(&dm, di, "DOMVersion").unwrap_or("20.4"))?;
     w.add_part(format!("Stories/Story_{story}.xml"), text)?;
     story_copy::register(w, &story)?;
@@ -107,10 +107,18 @@ pub(in crate::ops) fn to_text_frame(w: &mut Work<'_>, id: &str) -> Result<(), Ed
     w.splice(&part, vec![(ix.nodes[i].start..ix.nodes[i].end, element)])
 }
 
-/// Object ▸ Content ▸ Graphic / Unassigned on an empty text frame: the shape it was drawn as
-/// (from its path: four curved points an Oval, four square corners a Rectangle, else a
-/// Polygon) with its story gone (obj-content-text-back, -to-graphic, -oval-back, -poly-back:
-/// the document is as before the frame became text).
+fn restored_shape_tag(first_subpath: &[PathPoint]) -> &'static str {
+    let [a, b, c, d] = first_subpath else { return "Polygon" };
+    if first_subpath.iter().any(|p| p.left != p.anchor || p.right != p.anchor) {
+        return "Oval";
+    }
+    let axis_aligned = [(a, b), (b, c), (c, d), (d, a)].iter().all(|(p, q)| {
+        p.anchor.0 == q.anchor.0 || p.anchor.1 == q.anchor.1
+    });
+    if axis_aligned { "Rectangle" } else { "Polygon" }
+}
+
+/// Restore the shape of an empty text frame and remove its story.
 pub(in crate::ops) fn from_text_frame(w: &mut Work<'_>, id: &str, graphic: bool) -> Result<(), EditError> {
     let (part, ix, i) = w.find(id)?;
     let t = w.text(&part)?.to_owned();
@@ -130,13 +138,8 @@ pub(in crate::ops) fn from_text_frame(w: &mut Work<'_>, id: &str, graphic: bool)
         return no("a text frame with text keeps it");
     }
     let path = own_path(&ix, &t, i).ok_or_else(|| EditError::new("unsupported", format!("{id} has no path")))?;
-    let points = path.subpaths.first().map(|s| s.1.clone()).unwrap_or_default();
-    let curved = points.iter().any(|p| p.left != p.anchor || p.right != p.anchor);
-    let square = points.len() == 4 && (0..4).all(|k| {
-        let (a, b) = (points[k].anchor, points[(k + 1) % 4].anchor);
-        a.0 == b.0 || a.1 == b.1
-    });
-    let tag = if points.len() == 4 && curved { "Oval" } else if square && !curved { "Rectangle" } else { "Polygon" };
+    let first = path.subpaths.first().map(|(_, points, _)| points.as_slice()).unwrap_or_default();
+    let tag = restored_shape_tag(first);
     let prefs = w.text("Resources/Preferences.xml")?.to_owned();
     let px = Index::scan(&prefs).map_err(|e| EditError::new("xml", e))?;
     let fitting = raw(&px, &prefs, find_tag(&px, &prefs, "FrameFittingOption")?);

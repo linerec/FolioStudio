@@ -14,6 +14,9 @@ export type Spec = { label: string; keys?: string[] };
 const FOLIO_SPECS: Record<string, Spec> = {
   // 파일
   'file.new': { label: '문서…', keys: ['Ctrl+N'] },
+  'file.collabSpace': { label: '협업 공간…' },
+  'pref.collabServers': { label: '공식 서버…' },
+  'file.newIssue': { label: '지난 호에서 새 문서…' },
   'file.newProject': { label: '새 프로젝트…' },
   'file.open': { label: '열기…', keys: ['Ctrl+O'] },
   'file.openProject': { label: '프로젝트 폴더 열기…' },
@@ -220,6 +223,7 @@ const FOLIO_SPECS: Record<string, Spec> = {
   'panel.ai': { label: 'AI', keys: ['F9'] },
   'ai.settings': { label: 'AI…' },
   'panel.project': { label: '프로젝트' },
+  'panel.projectAssets': { label: '프로젝트 자산' },
   'window.tools': { label: '도구' },
   'window.control': { label: '컨트롤', keys: ['Ctrl+Alt+6'] },
   'window.hidePanels': { label: '패널 숨기기/표시', keys: ['Tab'] },
@@ -244,6 +248,8 @@ const FOLIO_SPECS: Record<string, Spec> = {
   'help.magazineSample': { label: '잡지 샘플 열기' },
   // 도움말 ▸ 진단 (dbplatform-c1)
   'help.credentialStoreTest': { label: '비밀번호 저장소 시험…' },
+  'help.openLogs': { label: '오류 기록 폴더 열기' },
+  'pref.recovery': { label: '자동 저장 간격…' },
   // tools (keys only; the tools panel has the names)
   // keyaudit-c1: keys that have no menu item (begin)
   'text.key.sizeUp': { label: '글자 크기 키우기', keys: ['Ctrl+Shift+.'] },
@@ -386,6 +392,6 @@ export function buildMenus(recent: MenuEntry[], presets: MenuEntry[] = [], works
       // Window ▸ Workspace: the saved workspaces follow the built-in one
       : 'sub' in it && it.sub.some((x) => 'cmd' in x && x.cmd === 'window.workspaceClassic') ? { label: it.label, sub: it.sub.flatMap((x) => ('cmd' in x && x.cmd === 'window.workspaceClassic' ? [x, ...workspaces] : [x])) }
       // File ▸ Document Presets: Define…, then [Default] and the user's presets
-      : 'sub' in it && it.sub.some((x) => 'cmd' in x && x.cmd === 'id.file.documentPresets.default') ? { label: it.label, sub: [...it.sub, ...presets] } : it)),
+      : 'sub' in it && it.sub.some((x) => 'cmd' in x && x.cmd === 'id.file.documentPresets.default') ? { label: it.label, sub: [...it.sub, ...presets] } : it)).flatMap(it=>'sub' in it && it.sub.some(x=>'cmd' in x && x.cmd==='window.workspaceClassic')?[it,{cmd:'panel.versionHistory'}]:[it]),
   }));
 }

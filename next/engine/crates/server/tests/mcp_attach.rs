@@ -713,7 +713,14 @@ fn attached_paths_stay_in_the_open_project() {
     assert_eq!(shown["detail"]["source"], "mcp");
     let made = client.ok("edit.createByDrag", json!({"page":page,"kind":"rectangle","rect":[20,20,80,60],"layer":layer,"sides":4,"inset":0}));
     let id = made["created"][0].as_str().unwrap().to_owned();
-    client.ok("save", json!({}));
+    let disk = project.join("copy.folio");
+    let size = std::fs::metadata(&disk).unwrap().len() as usize;
+    std::fs::write(&disk, vec![b'X'; size]).unwrap();
+    let conflict = client.tool("save", json!({}));
+    let detail = &conflict["structuredContent"];
+    assert_eq!(detail["code"], "documentChangedOnDisk", "{conflict}");
+    assert_eq!(detail["diskHash"], sha(&disk));
+    client.ok("save", json!({"expectedHash": detail["diskHash"]}));
     assert_eq!(app.request(json!({"cmd":"editState"}))["state"]["dirty"], false);
     client.ok("open", json!({"path":"copy.folio"}));
     let items = client.ok("pageItems", json!({"page":0}));

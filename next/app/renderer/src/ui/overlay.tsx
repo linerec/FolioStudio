@@ -164,6 +164,7 @@ export function linkBadgeAt(items: PageItems | null | undefined, status: BadgeLi
 }
 const BADGE_LOOK: Record<string, { color: string; label: () => string }> = {
   found: { color: '#2f7de1', label: () => tr('연결됨') },
+  pending: { color: '#777', label: () => tr('확인 전') },
   modified: { color: '#e0a800', label: () => tr('수정됨') },
   missing: { color: '#d33', label: () => tr('연결이 끊김') },
   ambiguous: { color: '#d97a00', label: () => tr('같은 이름이 여럿') },

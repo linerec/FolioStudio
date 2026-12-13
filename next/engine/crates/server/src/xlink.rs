@@ -37,6 +37,7 @@ pub(crate) fn prepare(h: &Held, cur: &Session, es: &EditState, prepared: &mut Pr
     if !rel.as_str().ends_with(".folio") {
         return Err("INDD·IDML 문서는 링크 원본이 될 수 없습니다. 프로젝트로 가져온 .folio 문서만 됩니다".into());
     }
+    let expected = folio_project::hash::sha256_file(from).map_err(|e| e.to_string())?.0;
     let (manifest, _) = format::read_manifest(from).map_err(|e| format!("원본 문서를 읽지 못했습니다: {e}"))?;
     // someone has the source open: it is not written under them
     if lock::holder(root, &manifest.id).is_some_and(|holder| !lock::is_stale(&holder)) {
@@ -61,7 +62,7 @@ pub(crate) fn prepare(h: &Held, cur: &Session, es: &EditState, prepared: &mut Pr
     }).collect();
     let touched: BTreeMap<String, Option<String>> = source.touched().iter().map(|p| (p.clone(), source.part(p).map(str::to_owned))).collect();
     if !touched.is_empty() {
-        write_marked(from, &touched, &parts)?;
+        write_marked(from, &expected, &touched, &parts)?;
     }
     // the reference of the placing document: one per source document
     let document = manifest.id.clone();
@@ -103,7 +104,7 @@ fn read_part(file: &Path, name: &str) -> Option<Vec<u8>> {
 }
 
 /// The source document written again with the parts the marking touched (atomically; the saved lines are made again when it opens).
-fn write_marked(file: &Path, touched: &BTreeMap<String, Option<String>>, old: &BTreeMap<String, String>) -> Result<(), String> {
+fn write_marked(file: &Path, expected: &str, touched: &BTreeMap<String, Option<String>>, old: &BTreeMap<String, String>) -> Result<(), String> {
     let (mut manifest, _) = format::read_manifest(file).map_err(|e| e.to_string())?;
     manifest.saved = folio_project::util::now_rfc3339();
     let report = read_part(file, format::REPORT_PART);
@@ -115,7 +116,8 @@ fn write_marked(file: &Path, touched: &BTreeMap<String, Option<String>>, old: &B
             None => PartAction::Keep,
         })
     };
-    format::write_folio_with_parts(file, file, &mut action, &manifest, None, report.as_deref(), &added).map(|_| ()).map_err(|e| format!("원본 문서를 쓰지 못했습니다: {e}"))
+    format::write_folio_checked(file, file, &mut action, &manifest, None, report.as_deref(), &added,
+        &mut |_| folio_project::hash::require_disk(file, Some(expected))).map(|_| ()).map_err(|e| format!("원본 문서를 쓰지 못했습니다: {e}"))
 }
 
 type Cached = (SystemTime, u64, Arc<BTreeMap<String, String>>);

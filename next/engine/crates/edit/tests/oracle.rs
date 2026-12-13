@@ -9,17 +9,21 @@
 //!    bounds move by what InDesign's own `geometricBounds` moved (origin-free), its lock and
 //!    visibility match; the model read from InDesign's parts equals the one from Folio's.
 //!
-//! `FOLIO_ORACLE_ONLY=name,name` runs some scenarios. The report is printed (`--nocapture`).
+//! `FOLIO_ORACLE_ONE_LINE=1` removes the line breaks between the fixture's elements first: where an edit writes must not depend on
+//! them. `FOLIO_ORACLE_ONLY=name,name` runs some scenarios. The report is printed (`--nocapture`).
 
 use folio_edit::xml::{Index, unescape};
-use folio_edit::{Anchor, Arrange, Axis, Command, Editor, Fit};
+use folio_edit::{Anchor, Arrange, Axis, Command, Fit};
 use folio_model::{Document, PageItem};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+#[path = "support/command_trace.rs"]
+mod command_trace;
+use command_trace::Editor;
 #[path = "support/idml_fixture.rs"]
 mod idml_fixture;
-use idml_fixture::read_zip;
+use idml_fixture::{one_line, read_zip};
 #[path = "support/toc_oracle.rs"]
 mod toc_oracle;
 #[path = "support/index_oracle.rs"]
@@ -482,7 +486,7 @@ fn layer_id(parts: &BTreeMap<String, String>, name: &str) -> String {
 
 /// A swatch named in a scenario ("Oracle Blue", "None", "Black") as IDML names it.
 fn swatch(name: &str) -> String {
-    if name.starts_with("MixedInk/") { return name.into(); }
+    if name.starts_with("MixedInk/") || name.starts_with("Gradient/") { return name.into(); }
     if name == "None" { "Swatch/None".into() } else { format!("Color/{name}") }
 }
 
@@ -1110,7 +1114,7 @@ fn run_step(ed: &mut Editor, step: &Value, ids: &HashMap<String, String>, parts:
             if step["target"].is_string() {c["story"]=serde_json::json!(target());}
             serde_json::from_value(c).unwrap()
         }
-        "threadText" => Command::ThreadText { id: target(), next: step["next"].as_str().map(|n| ids[n].clone()) },
+        "threadText" => Command::ThreadText { id: target(), expected_next: None, next: step["next"].as_str().map(|n| ids[n].clone()) },
         // Edit ▸ Paste without Formatting: the copied text as plain text where it lands
         "pastePlain" => Command::InsertText {
             text: ed.copy_text(&target(), step["start"].as_u64().unwrap() as usize, step["end"].as_u64().unwrap() as usize).map_err(|e| e.to_string())?.text,
@@ -2419,7 +2423,14 @@ fn edits_match_indesign() {
             eprintln!("skip {fixture}: distribution omits {input}");
             continue;
         }
-        let base = read_zip(&fixture_path);
+        let mut base = read_zip(&fixture_path);
+        if std::env::var_os("FOLIO_ORACLE_ONE_LINE").is_some() {
+            for (name, text) in &mut base {
+                if name.ends_with(".xml") {
+                    *text = one_line(text);
+                }
+            }
+        }
         let ids = labels(&base);
         let before_doc = read(&base, &fixture_path);
         for sc in scenarios {
@@ -2474,7 +2485,7 @@ fn edits_match_indesign() {
                     ed.set_frame_starts(folio_text::DocumentFrames::new(&doc).frame_ids()
                         .map(|id| ((*id).to_owned(), layout.frames.get(*id).and_then(|f| f.lines.first()).map(|l| l.start))).collect());
                     // scaling a text frame scales the text the frame shows (the composition's range)
-                    ed.set_frame_spans(Editor::spans_of(folio_text::DocumentFrames::new(&doc).frame_ids().copied(), &layout));
+                    ed.set_frame_spans(folio_edit::Editor::spans_of(folio_text::DocumentFrames::new(&doc).frame_ids().copied(), &layout));
                 }
                 let step_ids = labels(ed.parts());
                 let parts_before = ed.parts().clone();
@@ -2497,6 +2508,13 @@ fn edits_match_indesign() {
             let edit_ms = t.elapsed().as_secs_f64() * 1000.0;
             let after = without_folio_only_labels(ed.parts().clone());
 
+            for p in ed.touched() {
+                let roots = after.get(p).filter(|_| p.ends_with(".xml")).map(|t| Index::scan(t).map(|ix| ix.nodes.iter().filter(|n| n.parent.is_none()).count()));
+                if roots.as_ref().is_some_and(|r| r != &Ok(1)) {
+                    problems.push(format!("{p}: not one root element ({roots:?})"));
+                }
+            }
+
             // 1. the IDML changes
             let (gb, ga) = (read_dir_parts(&golden.join("before")), read_dir_parts(&golden.join("after")));
             let mut id_after = gb.clone();
@@ -2514,7 +2532,7 @@ fn edits_match_indesign() {
             for p in ed.touched() {
                 // text that differs only in formatting (attribute order, indentation) while no element and
                 // no order changed is not a change (a group and its ungroup restore what was there)
-                if !changed.contains(p) && !d_folio.parts_added.contains(p) && base.get(p) != after.get(p) && (!d_folio.elements.is_empty() || !d_folio.part_order.is_empty()) {
+                if !changed.contains(p) && !d_folio.parts_added.contains(p) && base.get(p).map(|t| one_line(t)) != after.get(p).map(|t| one_line(t)) && (!d_folio.elements.is_empty() || !d_folio.part_order.is_empty()) {
                     problems.push(format!("{p}: Folio wrote a part InDesign left alone"));
                 }
             }

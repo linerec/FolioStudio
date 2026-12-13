@@ -1,4 +1,12 @@
 import { useEffect } from 'react';
+import { documentPath } from '../project';
+import { ReferenceNavigation } from '../features/collab/chat/Navigation';
+import { CanvasPins } from '../features/collab/chat/CanvasPins';
+import { ChatProvider } from '../features/collab/chat/state';
+import { RoomContext, useRoom } from '../features/collab/session';
+import { CollabDialog } from '../features/collab/CollabDialog';
+import { CollabStatus } from '../features/collab/Overview';
+import { PresenceNavigation } from '../features/collab/Presence';
 import { SampleContext } from '../ui/SampleCards';
 import { ai, runningLabel, useTurn, useTurnEvents } from '../ai/runtime';
 import { PreviewEditContext, PreviewScopeContext } from '../ui/controls/usePreviewEdit';
@@ -23,7 +31,22 @@ export function AppLayout(context: AppLayoutContext) {
     controlProps, colorPicker, toolLayout, showTools, flash, appWins, dock, project, openSample,
     openingSample, shortcutDialog, setShortcutDialog, workbench,
   } = context;
+  useEffect(()=>{
+    const show=(event:Event)=>{
+      const ref=(event as CustomEvent<{document:string;version:string}>).detail;
+      const entry=project?.tree.documents.find(d=>d.id===ref.document);
+      if(context.realDoc?.folio?.document.id!==ref.document){
+        if(!entry||!project){flash(tr('프로젝트에서 참조 문서를 찾을 수 없습니다.'));return;}
+        void context.openDoc(documentPath(project.info.root,entry.path));
+      }
+      context.setHistoryScope(ref);context.setAllHidden(false);dock.show('versionHistory',false);
+    };
+    window.addEventListener('folio-history-reference',show);
+    return ()=>window.removeEventListener('folio-history-reference',show);
+  },[context.realDoc,project,dock,context.openDoc]);
   const folioLayout = workbench.layout === 'folio';
+  const room=useRoom({splitThreads:async(document,edges)=>!!await context.runEdit(tr('텍스트 연결 끊기'),
+    edges.map(e=>({op:'threadText',id:e.frame,next:null,expectedNext:e.next})),{expectedDocument:document}),missingFonts:context.doc?.missingFonts,document:context.doc?.folio?.document.id || '',pages:(context.doc?.pages||[]).map(p=>({...p,id:p.id||''})),viewport:context.vp,current:context.current,selection:context.selection.map(s=>s.id),text:context.textSelection,open:context.openDoc,go:i=>context.vp.scrollToPage(i),overview:()=>dock.show('collaboration',false),conflicts:()=>dock.show('collabConflicts',false)});
   const { aiMarks, renderAiPanel } = useWorkspaceAi(context);
   const { dock: controlDock } = useControlBar();
   const aiTurn = useTurn();
@@ -41,6 +64,10 @@ export function AppLayout(context: AppLayoutContext) {
   }, [shortcutDialog]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
+    <RoomContext.Provider value={room}>
+    <ReferenceNavigation doc={context.doc}/>
+    <ChatProvider>
+    <CanvasPins canvas={context}/>
     <SampleContext.Provider value={{ openSample, openingSample }}>
     <PreviewEditContext.Provider value={previewSession}>
     <PreviewScopeContext.Provider value={previewScope}>
@@ -72,6 +99,7 @@ export function AppLayout(context: AppLayoutContext) {
           <div className="doc-col">{aiTurn && <button className="ai-turn-banner" onClick={()=>void ai('aiStop',aiTurn).catch(e=>flash(String(e)))}>{runningLabel()}</button>}
             <AppTabs aw={appWins} />
             <DocumentArea context={context} explorer={explorer} aiMarks={aiMarks} />
+            <CollabStatus/>
             {!allHidden && <DockArea dock={dock} host={panels} hide={hide} area="bottom" />}
           </div>
           {!allHidden && <DockStrip dock={dock} host={panels} hide={hide} />}
@@ -80,11 +108,14 @@ export function AppLayout(context: AppLayoutContext) {
       </div>
       {showControl && !allHidden && controlDock === 'bottom' && <ControlPanel {...controlProps} />}
       {!allHidden && <FloatingPanels dock={dock} host={panels} hide={hide} />}
+      <CollabDialog/><PresenceNavigation/>
       <WorkspaceOverlays context={context} />
     </div>
     </ToolHelpContext.Provider>
     </PreviewScopeContext.Provider>
     </PreviewEditContext.Provider>
     </SampleContext.Provider>
+    </ChatProvider>
+    </RoomContext.Provider>
   );
 }

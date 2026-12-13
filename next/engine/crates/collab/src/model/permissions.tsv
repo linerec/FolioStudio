@@ -1,0 +1,16 @@
+# What each assignment permission may change (design 7.6, collab-c16). Read by permission.rs.
+# permission<TAB>kind<TAB>names
+#   text range: elements of the text flow whose structure a participant may rewrite freely
+#     (split or join paragraphs, type, delete). Everything else in a story is kept as it is.
+#   text format: attributes and Properties of those ranges whose values may change. `@engine`
+#     stands for every name the engine's text format command writes (folio_edit).
+#   images attribute: Tag:Attribute pairs (placed graphics) for text-and-images and layout.
+#   layout attribute: page item attributes (any element of a page item, nested ones too).
+#   layout subtree: child elements a layout participant may add, change or remove whole.
+# A name that is not listed is protected: it must stay exactly as the host issued it.
+text	range	ParagraphStyleRange CharacterStyleRange Content Br Change
+text	format	@engine AppliedParagraphStyle AppliedCharacterStyle FontStyle Tracking Leading PointSize Hyphenation
+text	change	ChangeType UserName Date
+images	attribute	Image:ItemTransform PDF:ItemTransform EPS:ItemTransform SVG:ItemTransform Link:LinkResourceURI
+layout	attribute	ItemTransform ItemLayer Anchor LeftDirection RightDirection FillColor FillTint StrokeColor StrokeTint StrokeWeight StrokeType StrokeAlignment EndCap EndJoin MiterLimit LeftLineEnd RightLineEnd LeftArrowHeadScale RightArrowHeadScale ArrowHeadAlignment GapColor GapTint StrokeDashAndGap OverprintFill OverprintStroke OverprintGap GradientFillStart GradientFillLength GradientFillAngle GradientFillHiliteLength GradientFillHiliteAngle GradientStrokeStart GradientStrokeLength GradientStrokeAngle GradientStrokeHiliteLength GradientStrokeHiliteAngle TopLeftCornerOption TopRightCornerOption BottomLeftCornerOption BottomRightCornerOption TopLeftCornerRadius TopRightCornerRadius BottomLeftCornerRadius BottomRightCornerRadius CornerOption CornerRadius
+layout	subtree	TransparencySetting StrokeTransparencySetting FillTransparencySetting ContentTransparencySetting TextWrapPreference TextFramePreference AnchoredObjectSetting FrameFittingOption

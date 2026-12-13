@@ -1,6 +1,8 @@
-//! Print Blank Pages off: the pages InDesign leaves out, as measured by
-//! `next/oracle/indesign/printing-blank-probe.jsx` (`artifacts/printx-c1-20261023/measurement/printing-blank.json`).
-use folio_model::{Affine, Document, ItemKind, Layer, Page, PageItem, Paint, Paragraph, Rect, Spread, Story, SubPath, PathPoint, Point, TextFrame, TextRun};
+//! Blank-page suppression in print (see `next/oracle/rules/printing.ko.md`).
+use folio_model::{
+    Affine, Document, ItemKind, Layer, Note, Page, PageItem, Paint, Paragraph, PathPoint, Point, Rect, Spread,
+    Story, SubPath, Table, TableCell, TextFrame, TextRun,
+};
 use folio_pdf::printing::is_blank;
 
 fn rect_item(id: &str, x: f64, layer: &str) -> PageItem {
@@ -21,6 +23,32 @@ fn story(id: &str, text: &str) -> Story {
 
 fn frame(id: &str, x: f64, story: &str) -> PageItem {
     PageItem { kind: ItemKind::TextFrame(TextFrame { story: story.into(), ..Default::default() }), fill: Paint::None, ..rect_item(id, x, "base") }
+}
+
+#[test]
+fn a_character_anywhere_in_the_frames_story_counts_as_ink() {
+    let page = Page { bounds: Rect { left: 0.0, top: 0.0, right: 240.0, bottom: 300.0 }, ..Default::default() };
+    let spread = Spread { pages: vec![page], items: vec![frame("frame", 0.0, "s")], ..Default::default() };
+    let mut doc = Document::default();
+    let run = |text: &str| TextRun { text: text.into(), ..Default::default() };
+    let paragraph = |runs| Paragraph { runs, ..Default::default() };
+    for (label, first, cell, note, last, blank) in [
+        ("first run", "x", "", "", "", false),
+        ("last run", "", "", "", "x", false),
+        ("table cell", "", "x", "", "", false),
+        ("note", "", "", "x", "", false),
+        ("empty", "", "", "", "", true),
+    ] {
+        let cell = TableCell { paragraphs: vec![paragraph(vec![run(cell)])], ..Default::default() };
+        let nested = TextRun {
+            tables: vec![Table { cells: vec![cell], ..Default::default() }],
+            note: Some(Box::new(Note { paragraphs: vec![paragraph(vec![run(note)])], ..Default::default() })),
+            ..Default::default()
+        };
+        let paragraphs = vec![paragraph(vec![run(first), nested]), paragraph(vec![run(last)])];
+        doc.stories.insert("s".into(), Story { id: "s".into(), paragraphs, ..Default::default() });
+        assert_eq!(is_blank(&doc, &spread, &spread.pages[0]), blank, "{label}");
+    }
 }
 
 #[test]

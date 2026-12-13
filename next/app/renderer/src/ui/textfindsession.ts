@@ -33,7 +33,8 @@ export function useTextFindSession(document: string | undefined, reveal: (m: Fou
   };
   /** The selected text into Find What (Ctrl+F1; Shift+F1 then finds the next one) or Change To (Ctrl+F2): InDesign's Load keys (tools-c1). */
   const load = async (sel: { story: string; start: number; end: number }, into: 'find' | 'change', findNext = false) => {
-    const text = (await textStory(sel.story)).text.slice(sel.start, sel.end);
+    const story = await textStory(sel.story);
+    const text = Array.from(story.text).slice(sel.start, sel.end).join('');
     if (!text) return;
     const base: TextFindSession = session ?? { query: { text: '', scope: 'document' }, last: null };
     const made: TextFindSession = into === 'find' ? { ...base, query: { ...base.query, text }, last: findNext ? { ...sel, text } : null } : { ...base, change: text };

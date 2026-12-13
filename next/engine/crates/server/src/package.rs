@@ -75,6 +75,7 @@ fn options(req: &Value) -> folio_package::Options {
         app_version: req["appVersion"].as_str().unwrap_or("").to_string(),
         engine_version: env!("CARGO_PKG_VERSION").to_string(),
         utc_offset_minutes: req["utcOffsetMinutes"].as_i64().map(|v| v as i32),
+        release_time: req["export"]["releaseTime"].as_i64().filter(|_| req["releaseFiles"] == true),
         pdf_settings: req["export"].is_object().then(|| req["export"].clone()),
     }
 }
@@ -305,7 +306,7 @@ pub fn package_with(req: &Value, s: &Session, out: Option<&Out>, told: &(dyn Fn(
                 Some(Err(e)) => json!({"error": e}),
                 None => Value::Null,
             };
-            json!({"id": id, "ok": true, "type": "packaged", "result": {
+            let mut reply = json!({"id": id, "ok": true, "type": "packaged", "result": {
                 "dir": o.dir.display().to_string(),
                 "report": o.dir.join(folio_package::INSTRUCTIONS).display().to_string(),
                 "json": o.dir.join(folio_package::REPORT_JSON).display().to_string(),
@@ -322,7 +323,9 @@ pub fn package_with(req: &Value, s: &Session, out: Option<&Out>, told: &(dyn Fn(
                 "missingLinks": r["links"]["missing"].as_array().map(|a| a.iter().take(40).map(|x| x["name"].clone()).collect::<Vec<_>>()),
                 "fontsNotCopied": plan.font_rows.iter().filter(|f| f.status == "notCopied").take(40)
                     .map(|f| json!({"family": f.family, "style": f.style, "code": f.code})).collect::<Vec<_>>(),
-            }})
+            }});
+            if req["releaseFiles"] == true { reply["written"] = json!(o.files); }
+            reply
         }
         Err(e) => error(&id, &e),
     }

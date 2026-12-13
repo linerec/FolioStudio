@@ -23,6 +23,7 @@ import { type DocumentInfo, type ItemInfo, type PageItems, apply, decompose, for
 import type { Target } from '../print';
 import { Icon } from './icons';
 import { linkXmpRows, useFileMetadata } from './linkxmp';
+import { linkThumbnailPriority } from './link-thumbnail-priority';
 import { queue } from './docview';
 import type { SelEntry } from './overlay';
 import { useSelected } from './useSelected';
@@ -287,6 +288,7 @@ export function itemLabel(it: ItemInfo) {
 // Links
 
 const STATUS: Record<LinkStatus, { icon: string | null; label: string }> = {
+  pending: { icon: null, get label() { return tr('확인 전'); } },
   found: { icon: null, get label() { return tr("최신"); } },
   missing: { icon: 'missing', get label() { return tr("없음"); } },
   modified: { icon: 'modified', get label() { return tr("수정됨"); } },
@@ -301,7 +303,7 @@ const HOW: Record<string, string> = { get recorded() { return tr("기록된 위�
 
 const THUMB = 22;
 /** A link's thumbnail in the name column: its frame as the page shows it (the page's own preview, rendered for the frame only). */
-function LinkThumb({ link, rev }: { link: LinkRow; rev: unknown }) {
+function LinkThumb({ link, rev, painted }: { link: LinkRow; rev: unknown; painted: (canvas: HTMLCanvasElement) => void }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const b = link.bounds;
   useEffect(() => {
@@ -309,13 +311,14 @@ function LinkThumb({ link, rev }: { link: LinkRow; rev: unknown }) {
     if (!el || link.page === null || !b || b.length !== 4 || b[2] <= b[0] || b[3] <= b[1]) return;
     let active = true;
     const scale = Math.min(8, (THUMB * (window.devicePixelRatio || 1)) / Math.max(b[2] - b[0], b[3] - b[1]));
-    queue.renderRegion(link.page, scale, b, 20).then((bm) => {
+    queue.renderRegion(link.page, scale, b, 20, undefined, el).then((bm) => {
       if (!active) return;
       el.width = bm.width; el.height = bm.height;
       el.getContext('2d')!.putImageData(new ImageData(bm.pixels, bm.width, bm.height), 0, 0);
+      painted(el);
     }, () => { /* the row keeps its name only */ });
     return () => { active = false; };
-  }, [link.page, b?.join(','), rev]);
+  }, [link.page, b?.join(','), rev, painted]);
   const aspect = b && b.length === 4 && b[3] > b[1] ? (b[2] - b[0]) / (b[3] - b[1]) : 1;
   const [w, h] = aspect >= 1 ? [THUMB, Math.max(4, Math.round(THUMB / aspect))] : [Math.max(4, Math.round(THUMB * aspect)), THUMB];
   return <span className="lk-thumb" data-link-thumb style={{ width: THUMB, height: THUMB, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none', marginRight: 4 }}>
@@ -324,6 +327,7 @@ function LinkThumb({ link, rev }: { link: LinkRow; rev: unknown }) {
 }
 
 export function LinksPanel({ ctx }: { ctx: PanelCtx }) {
+  const painted = useMemo(() => linkThumbnailPriority(queue), []);
   const [localSel, setLocalSel] = useState<LinkRow | null>(null);
   const [sort, setSort] = useState<'name' | 'status' | 'page'>('name');
   const [localInfo, setLocalInfo] = useState(true);
@@ -365,9 +369,9 @@ export function LinksPanel({ ctx }: { ctx: PanelCtx }) {
             className={selected?.owner === l.owner ? 'lk-row on' : 'lk-row'}
             onClick={() => setSelected(l)}
             onDoubleClick={() => { if (l.page !== null) ctx.go({ page: l.page, bounds: l.bounds }); }}
-            title={l.path ?? l.recorded}
+            title={l.unconfiguredLocation ? tr("이 컴퓨터에 '{0}' 위치가 설정되지 않음", {0:l.unconfiguredLocation}) : l.path ?? l.recorded}
           >
-            <span className="lk-name" style={thumbs && !l.content ? { display: 'flex', alignItems: 'center' } : undefined}>{thumbs && !l.content && <LinkThumb link={l} rev={ctx.links} />}{l.pdf ? `${tr('PDF {page}쪽', { page: l.pdf.page })} · ` : ''}{linkName(l)}</span>
+            <span className="lk-name" style={thumbs && !l.content ? { display: 'flex', alignItems: 'center' } : undefined}>{thumbs && !l.content && <LinkThumb link={l} rev={ctx.links} painted={painted} />}{l.pdf ? `${tr('PDF {page}쪽', { page: l.pdf.page })} · ` : ''}{linkName(l)}</span>
             {cols.status && <span className="lk-st">{STATUS[l.status].icon && <Icon name={STATUS[l.status].icon!} size={13} title={STATUS[l.status].label} />}{l.content?.edited && <Icon name="pen2" size={13} title={tr('복사본을 고쳤습니다')} />}</span>}
             {cols.page && <span className="lk-page">{l.pageName ?? 'PB'}</span>}
           </button>
@@ -386,7 +390,7 @@ export function LinksPanel({ ctx }: { ctx: PanelCtx }) {
           {selected ? (
             <dl className={ctx.linkMenu?.autoSize ? 'fit' : undefined}>
               <dt>{tr("이름:")}</dt><dd>{linkName(selected)}</dd>
-              <dt>{tr("상태:")}</dt><dd>{STATUS[selected.status].label}{selected.how ? ` · ${HOW[selected.how] ?? selected.how}` : ''}{selected.content?.edited ? ` · ${tr('복사본을 고침')}` : ''}</dd>
+              <dt>{tr("상태:")}</dt><dd>{selected.unconfiguredLocation ? tr("이 컴퓨터에 '{0}' 위치가 설정되지 않음", {0:selected.unconfiguredLocation}) : STATUS[selected.status].label}{selected.how ? ` · ${HOW[selected.how] ?? selected.how}` : ''}{selected.content?.edited ? ` · ${tr('복사본을 고침')}` : ''}</dd>
               <dt>{tr("페이지:")}</dt><dd>{selected.pageName ?? tr("대지")}</dd>
               <dt>{tr("형식:")}</dt><dd>{selected.content ? (selected.content.external ? (selected.content.kind === 'story' ? tr('외부 링크 이야기') : tr('외부 링크 개체')) : selected.content.kind === 'story' ? tr('내부 링크 이야기') : tr('내부 링크 개체')) : selected.format ?? ''}</dd>
               {!selected.content && linkXmpRows(meta).map(([label, value]) => <Fragment key={label}><dt>{label}</dt><dd data-link-xmp>{value}</dd></Fragment>)}

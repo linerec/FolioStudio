@@ -54,15 +54,15 @@ pub(super) fn clear(w: &mut Work<'_>, story: &str) -> Result<(), EditError> {
 pub(super) struct Links { xml: String, bookmarks: String, levels: Vec<usize> }
 impl Links {
     pub fn new() -> Self {Self {xml:String::new(),bookmarks:String::new(),levels:Vec::new()}}
-    pub fn entry(&mut self,w:&mut Work<'_>,page:&str,title:&str,level:usize,bookmark:bool,runs:String)->String {
-        let dest=w.new_id(); let source=w.new_id(); let link=w.new_id();
+    pub fn entry(&mut self,w:&mut Work<'_>,page:&str,title:&str,level:usize,bookmark:bool,runs:String)->Result<String,EditError> {
+        let dest=w.new_id()?; let source=w.new_id()?; let link=w.new_id()?;
         self.xml.push_str(&format!("<HyperlinkPageDestination Self=\"{dest}\" Name=\"{dest}\" NameManually=\"true\" DestinationPage=\"{}\" ViewSetting=\"FitWindow\" ViewPercentage=\"100\" Hidden=\"true\"><Properties><ViewBounds Top=\"1e+256\" Left=\"1e+256\" Bottom=\"1e+256\" Right=\"1e+256\"/></Properties></HyperlinkPageDestination><Hyperlink Self=\"{link}\" Name=\"{link}\" Source=\"{source}\" Visible=\"false\" Highlight=\"None\" Width=\"Thin\" BorderStyle=\"Solid\" Hidden=\"true\"><Properties><BorderColor type=\"enumeration\">Black</BorderColor><Destination type=\"object\">{dest}</Destination></Properties></Hyperlink>",escape(page)));
         if bookmark {
             while self.levels.last().is_some_and(|&l|l>=level) {self.levels.pop();self.bookmarks.push_str("</Bookmark>");}
-            self.bookmarks.push_str(&format!("<Bookmark Self=\"{}\" Name=\"{}\" Destination=\"{dest}\">",w.new_id(),escape(title)));
+            self.bookmarks.push_str(&format!("<Bookmark Self=\"{}\" Name=\"{}\" Destination=\"{dest}\">",w.new_id()?,escape(title)));
             self.levels.push(level);
         }
-        format!("<HyperlinkTextSource Self=\"{source}\" Name=\"{source}\" Hidden=\"true\" AppliedCharacterStyle=\"n\"><Properties><AlternativeDestination Type=\"TocTextAnchor\" IndexMarkerId=\"0\" TextAnchorName=\"\" TocEntryPageNumberString=\"\" TocEntryLevel=\"0\"/></Properties>{runs}</HyperlinkTextSource>")
+        Ok(format!("<HyperlinkTextSource Self=\"{source}\" Name=\"{source}\" Hidden=\"true\" AppliedCharacterStyle=\"n\"><Properties><AlternativeDestination Type=\"TocTextAnchor\" IndexMarkerId=\"0\" TextAnchorName=\"\" TocEntryPageNumberString=\"\" TocEntryLevel=\"0\"/></Properties>{runs}</HyperlinkTextSource>"))
     }
     pub fn finish(mut self,w:&mut Work<'_>)->Result<(),EditError> {
         for _ in &self.levels {self.bookmarks.push_str("</Bookmark>");}

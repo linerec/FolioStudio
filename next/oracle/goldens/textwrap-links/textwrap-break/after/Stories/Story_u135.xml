@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<idPkg:Story xmlns:idPkg="http://ns.adobe.com/AdobeInDesign/idml/1.0/packaging" DOMVersion="20.4">
+	<Story Self="u135" AppliedTOCStyle="n" UserText="true" IsEndnoteStory="false" TrackChanges="false" StoryTitle="$ID/" AppliedNamedGrid="n">
+		<StoryPreference OpticalMarginAlignment="false" OpticalMarginSize="12" FrameType="TextFrameType" StoryOrientation="Horizontal" StoryDirection="LeftToRightDirection" />
+		<InCopyExportOption IncludeGraphicProxies="true" IncludeAllResources="false" />
+		<ParagraphStyleRange AppliedParagraphStyle="ParagraphStyle/$ID/NormalParagraphStyle">
+			<CharacterStyleRange AppliedCharacterStyle="CharacterStyle/$ID/[No character style]">
+				<HyperlinkTextSource Self="u196" Name="Hyperlink 1" Hidden="false" AppliedCharacterStyle="n">
+					<Content>SOURCE</Content>
+				</HyperlinkTextSource>
+				<Content> </Content>
+				<HyperlinkTextSource Self="u199" Name="Hyperlink 2" Hidden="false" AppliedCharacterStyle="n">
+					<Content>U</Content>
+					<Br />
+					<Content>RL</Content>
+				</HyperlinkTextSource>
+				<Content> </Content>
+				<HyperlinkTextSource Self="u19a" Name="Hyperlink 3" Hidden="false" AppliedCharacterStyle="n">
+					<Content>PAGE</Content>
+				</HyperlinkTextSource>
+				<Content> </Content>
+				<HyperlinkTextSource Self="u19b" Name="Hyperlink 4" Hidden="false" AppliedCharacterStyle="n">
+					<Content>BAD</Content>
+				</HyperlinkTextSource>
+			</CharacterStyleRange>
+		</ParagraphStyleRange>
+	</Story>
+</idPkg:Story>

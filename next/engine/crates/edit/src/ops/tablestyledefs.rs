@@ -380,6 +380,6 @@ pub(super) fn delete(w: &mut Work<'_>, kind: TableStyleKind, style: &str, replac
     replace_references(w, kind, style, replacement, Some(&fallback))?;
     let (t, ix) = scan(w)?;
     let i = ix.by_self(&t, style).ok_or_else(|| EditError::new("notFound", format!("style {style}")))?;
-    let line = t[..ix.nodes[i].start].rfind('\n').unwrap_or(ix.nodes[i].start);
+    let line = line_break(&t, ix.nodes[i].start);
     w.splice(PART, vec![(line..ix.nodes[i].end, String::new())])
 }

@@ -49,8 +49,11 @@ fn chain(w: &mut Work<'_>, first: &Frame) -> Result<Vec<Frame>, EditError> {
     Ok(frames)
 }
 
-pub(super) fn run(w: &mut Work<'_>, id: &str, next: Option<&str>) -> Result<(), EditError> {
+pub(super) fn run(w: &mut Work<'_>, id: &str, next: Option<&str>, expected: Option<&str>) -> Result<(), EditError> {
     let from=frame(w,id)?;
+    if expected.is_some_and(|id| id != from.next) {
+        return Err(EditError::new("stale", "텍스트 연결이 변경되었습니다. 할당 범위를 다시 확인하십시오."));
+    }
     if next.unwrap_or("n") == from.next { return Ok(()); }
     let following=chain(w,&from)?;
     if let Some(next)=next {
@@ -98,7 +101,7 @@ pub(super) fn run(w: &mut Work<'_>, id: &str, next: Option<&str>) -> Result<(), 
     } else {
         // thread-unlink/defaults: detached frames are empty and use the document's
         // text insertion defaults, not the source Story's first/last character style.
-        let story=w.new_id();
+        let story=w.new_id()?;
         let empty=create::empty_story(w,&story)?;
         w.add_part(format!("Stories/Story_{story}.xml"),empty)?;
         story_copy::register(w,&story)?;

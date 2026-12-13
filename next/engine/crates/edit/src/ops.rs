@@ -23,10 +23,12 @@ pub use place::GraphicSource;
 pub(crate) use place::embedded_data;
 pub(crate) use tableopts::effective as table_options;
 mod pages;
+pub use pages::{IssueOptions, IssueResult};
 mod wrap;
 mod layers;
 mod inks;
 mod swatches;
+pub(crate) mod default_resources;
 pub(crate) mod profile_convert;
 mod swatchmenu;
 pub mod mixedink_groups;
@@ -67,6 +69,10 @@ pub use scale::Adjust;
 mod effects;
 mod clear;
 pub use effects::Effect;
+/// The transparency levels and their children (effects, blending) with their attributes.
+pub fn transparency_vocabulary() -> (&'static [&'static str], Vec<(&'static str, Vec<&'static str>)>) {
+    (&blending::ORDER, effects::vocabulary())
+}
 pub(crate) mod tables;
 mod tableopts;
 pub(crate) mod tablestyledefs;
@@ -132,11 +138,12 @@ pub use legacy_command::{Anchor, Arrange, Axis, Command, ContentKind, Fit, Guide
 pub(crate) use legacy_command::run;
 pub(crate) use item_transform::{Step, outline_bounds, path_bounds_of, spread_bounds, union_anchor};
 pub(crate) use placed_graphics::fitting_crops;
-pub(crate) use xml_edits::attr_edit;
+pub(crate) use xml_edits::{attr_edit, line_start};
 pub(crate) use item_paint::effects_of;
 pub(crate) use table_commands::{break_cell_style_link, break_table_style_link, clear_cell_style_attributes, drag_table_line, table_of};
-use xml_edits::{bool_text, attr_removal, set_attrs, element_text, element_span, element_with, indent_before, label_value, set_label};
-use item_selection::{ITEMS, GRAPHICS, is_item, check_item};
+use xml_edits::{bool_text, attr_removal, set_attrs, element_text, element_span, element_with, indent_before, label_value, line_after, line_break, set_label};
+pub(crate) use item_selection::is_item;
+use item_selection::{ITEMS, GRAPHICS, check_item};
 use document_preferences::{set_view_pref, set_pref_colour};
 use item_transform::{parent_transform, item_transform, expand, turn, turn_about, mirror, again, move_items, OwnPath, own_path, stroke_attr, stroke_outset, Target, resize, own_bounds, transform_items};
 use placed_graphics::{content_of, move_content, frame_box, fit, fitting_anchor, write_content};

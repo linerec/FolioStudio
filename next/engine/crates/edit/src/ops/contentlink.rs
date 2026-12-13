@@ -446,7 +446,7 @@ fn add_link_to(w: &mut Work<'_>, id: &str, story: bool, document: Option<&str>, 
     let range = ix.nodes[i].start..ix.nodes[i].end;
     let xml = t[range.clone()].to_owned();
     let option = if story { story_option(map_styles) } else { PAGE_ITEM_OPTION.to_owned() };
-    let link_id = w.new_id();
+    let link_id = w.new_id()?;
     let link = link_xml_to(&link_id, story, document, resource, stamp, date);
     let new = with_link(&xml, &option, &link, story)?;
     w.splice(&part, vec![(range, new)])?;

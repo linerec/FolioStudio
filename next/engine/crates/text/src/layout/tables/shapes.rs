@@ -27,6 +27,9 @@ struct Seg {
 /// Fills, diagonals and edge strokes of the rows `seq` (row, top) of a table piece; `gx`
 /// are the column grid lines.
 pub(super) fn piece_shapes(t: &Table, owner: &[Vec<usize>], seq: &[(usize, f64)], sections: &Rows<'_>, gx: &[f64]) -> Vec<TextShape> {
+    if seq.is_empty() {
+        return Vec::new();
+    }
     let ncols = gx.len() - 1;
     let nseq = seq.len();
     let (header, body_end, h) = (sections.header, sections.body_end, sections.heights);

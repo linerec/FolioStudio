@@ -38,7 +38,9 @@ pub fn needs_substitute(doc: &lopdf::Document, font: &lopdf::Dictionary) -> bool
         return false;
     }
     match font.get(b"FontDescriptor").ok().map(|d| get(doc, d)) {
-        Some(Object::Dictionary(fd)) => !(fd.has(b"FontFile") || fd.has(b"FontFile2") || fd.has(b"FontFile3")),
+        Some(Object::Dictionary(fd)) => ![b"FontFile".as_slice(), b"FontFile2", b"FontFile3"]
+            .iter()
+            .any(|key| fd.get(key).is_ok_and(|file| !matches!(get(doc, file), Object::Null))),
         _ => true,
     }
 }
@@ -167,7 +169,7 @@ pub fn write_substitute(
         subsetter::subset_with_variations(data, info.index, &coords, &remap)
     }
     .map_err(|e| format!("subsetting {used}: {e}"))?;
-    let cff = crate::fonts::table(&sub, b"CFF ").map(<[u8]>::to_vec);
+    let (cff, program) = crate::fonts::embedded_program(&sub);
     let upem = f32::from(ttf.units_per_em().max(1));
     let first = font.get(b"FirstChar").ok().and_then(num).unwrap_or(0.0) as usize;
     let widths: Vec<f64> = font
@@ -228,7 +230,7 @@ pub fn write_substitute(
     {
         let mut c = chunk.indirect(cid).dict();
         c.pair(Name(b"Type"), Name(b"Font"));
-        c.pair(Name(b"Subtype"), Name(if cff.is_some() { b"CIDFontType0".as_slice() } else { b"CIDFontType2".as_slice() }));
+        c.pair(Name(b"Subtype"), Name(if cff { b"CIDFontType0".as_slice() } else { b"CIDFontType2".as_slice() }));
         c.pair(Name(b"BaseFont"), Name(ps.as_bytes()));
         {
             let mut si = c.insert(Name(b"CIDSystemInfo")).dict();
@@ -245,7 +247,7 @@ pub fn write_substitute(
                 w.push().array().item(width_of(*code));
             }
         }
-        if cff.is_none() {
+        if !cff {
             c.pair(Name(b"CIDToGIDMap"), Name(b"Identity"));
         }
     }
@@ -262,14 +264,13 @@ pub fn write_substitute(
         d.pair(Name(b"Descent"), s(ttf.descender()));
         d.pair(Name(b"CapHeight"), ttf.capital_height().map(s).unwrap_or(700.0));
         d.pair(Name(b"StemV"), 80);
-        d.pair(Name(if cff.is_some() { b"FontFile3".as_slice() } else { b"FontFile2".as_slice() }), file);
+        d.pair(Name(if cff { b"FontFile3".as_slice() } else { b"FontFile2".as_slice() }), file);
     }
-    let program = cff.clone().unwrap_or_else(|| sub.clone());
-    let packed = crate::images::flate(&program, 9);
+    let packed = crate::images::flate(program, 9);
     {
         let mut st = chunk.stream(file, &packed);
         st.filter(pdf_writer::Filter::FlateDecode);
-        if cff.is_some() {
+        if cff {
             st.pair(Name(b"Subtype"), Name(b"CIDFontType0C"));
         } else {
             st.pair(Name(b"Length1"), program.len() as i32);
@@ -289,4 +290,30 @@ pub fn write_substitute(
     let t = crate::images::flate(tu.as_bytes(), 6);
     chunk.stream(tu_ref, &t).filter(pdf_writer::Filter::FlateDecode);
     Ok(Substituted { requested: base, used })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lopdf::{Stream, dictionary};
+
+    #[test]
+    fn null_font_files_need_a_substitute() {
+        let mut doc = lopdf::Document::new();
+        let null = doc.add_object(Object::Null);
+        let embedded = doc.add_object(Stream::new(dictionary! {}, vec![1]));
+        for key in ["FontFile", "FontFile2", "FontFile3"] {
+            for (file, expected) in [
+                (Object::Null, true),
+                (Object::Reference(null), true),
+                (Object::Reference(embedded), false),
+            ] {
+                let font = dictionary! {
+                    "Subtype" => "TrueType",
+                    "FontDescriptor" => dictionary! { key => file },
+                };
+                assert_eq!(needs_substitute(&doc, &font), expected, "{key}");
+            }
+        }
+    }
 }

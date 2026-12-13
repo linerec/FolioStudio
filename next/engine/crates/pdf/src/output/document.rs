@@ -36,8 +36,7 @@ pub(crate) struct WriteInput<'a, 'd> {
     pub(crate) outs: &'a [PageOut],
     pub(crate) page_data: &'a [Vec<u8>],
     pub(crate) form_data: &'a [Vec<u8>],
-    pub(crate) font_ids: &'a [u32],
-    pub(crate) subsets: &'a [Result<fonts::Subset, String>],
+    pub(crate) subsets: &'a [fonts::SubsetResult],
     pub(crate) encoded: &'a mut [Result<images::Encoded, String>],
     pub(crate) flat_jobs: &'a [flatten::FlatJob],
     pub(crate) flat_tiles: &'a mut [Vec<flatten::TileImage>],
@@ -97,7 +96,7 @@ pub(crate) fn write_document<'d>(reg: &mut Registry<'d>, input: WriteInput<'_, '
     let gs_refs = paint::write_graphics_states(&mut pdf, &mut refs, &reg.gs, &reserved_forms);
 
     let (font_refs, fonts_embedded) = write_fonts(
-        &mut pdf, &mut refs, reg, input.fonts, input.font_ids, input.subsets, input.level,
+        &mut pdf, &mut refs, reg, input.fonts, input.subsets, input.level,
     );
     let WrittenImages { refs: image_refs, alpha: image_alpha, counts: images_written } = write_images(
         &mut pdf, &mut refs, reg, input.encoded,

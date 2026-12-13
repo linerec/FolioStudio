@@ -278,8 +278,7 @@ fn ensure_group(w: &mut Work<'_>, group_tag: &str, root_tag: &str, groups: &[Str
         let edit = if group_tag == "ObjectStyleGroup" && depth == 1 {
             let indent = {
                 let first = ix.children(parent).first().map_or(ix.nodes[parent].close_start, |&c| ix.nodes[c].start);
-                let line = t[..first].rfind(char::from(10)).map_or(0, |p| p + 1);
-                t[line..first].to_owned()
+                crate::ops::indent_before(&t, first).to_owned()
             };
             match ix.children(parent).iter().rev().find(|&&c| ix.local(&t, c) == group_tag) {
                 Some(&last) => (ix.nodes[last].end..ix.nodes[last].end, format!("

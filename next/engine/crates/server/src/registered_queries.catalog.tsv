@@ -1,3 +1,20 @@
+history.list|조건에 맞는 문서 버전 목록을 읽는다.|List document versions by author, date, kind, assignment or page.|kind:s?;author:s?;page:s?;assignment:s?;from:i?;to:i?|versions:a
+history.get|버전의 정보와 항목 해시를 읽는다.|Read version metadata and package part digests.|version:s!|version:s;parts:o;info:o
+history.objectHistory|개체의 버전과 세부 변경을 읽는다.|Read version and detail entries for an object.|object:s!|entries:a
+history.pageHistory|페이지의 버전과 세부 변경을 읽는다.|Read version and detail entries for a page.|page:s!|entries:a
+history.compare|두 버전 또는 현재 문서와의 차이를 읽는다.|Compare two versions or compare a version with the working document.|before:s!;after:s?|changes:a
+history.activity|협업 공간의 활동과 누락된 기록을 읽는다.|Read project activity and missing records.|space:s?|records:a;missing:a
+history.cleanup|버전 기록의 정리 대상을 조회하거나 정리한다.|Preview or apply history retention.|execute:b=false|retired:a;removed:i;bytes:i
+history.verify|버전 기록을 검사하고 요청하면 백업에서 복구한다.|Check history and optionally recover from milestone backups.|repair:b=false|objects:i;versions:i;damaged:a;incomplete:a;issues:a
+history.preview|버전을 읽기 전용으로 연다.|Open a version for read-only rendering.|version:s!|previewSession:s;pages:i;readOnly:b
+history.closePreview|버전 미리보기를 닫는다.|Close a version preview.|previewSession:s!|
+history.name|버전에 이름과 메모를 붙인다.|Create a named version with an optional note.|version:s?;name:s!;note:s?|version:s
+history.restore|문서 또는 선택 범위를 버전이나 세부 변경 시점으로 복원한다.|Restore a document or selection to a version or detailed change.|version:s?;change:s?;side:s?;scope:s?;pages:a?;objects:a?;assignment:s?;story:s?;confirmLocked:b=false;missingPages:s?|before:s;after:s;changed:b
+history.release|출고 파일과 해시를 버전에 기록한다.|Create a release and record its output hashes.|name:s?;note:s?;output:s?;path:s?;dir:s?;preset:s?;pages:v?;links:b?;fonts:b?;pdf:b?;settings:o?;export:o?|version:s;result:o
+history.saveAsCopy|버전을 새 프로젝트 문서로 저장한다.|Save a version as a new document in the project.|version:s!;path:s?|path:s;document:s;version:s
+history.exportActivity|협업 활동 보고서를 파일로 내보낸다.|Export a collaboration activity report.|path:s!;space:s?|path:s;records:i
+history.recoverAssets|버전에 보관한 자산을 프로젝트에 복구한다.|Recover archived assets for a version.|version:s!|version:s;paths:o
+history.reexport|출고 버전을 다시 내보내고 해시를 비교한다.|Re-export a release and compare output hashes.|version:s!;path:s?;dir:s?|identical:b;differentFiles:a;reasons:a;hashes:o
 # name|한국어 설명|English description|arguments: name:type! required, ? omitted, =JSON default; @unit|success fields (top level)
 performanceProfile|미리보기 작업 수와 결정 이유를 읽는다. values를 주면 다음 엔진 시작에 쓸 설정을 저장한다.|Read preview worker limits and their source. Supply values to save preferences for the next engine start.|values:o?|hardware:o;adapters:v;backend:s;active:o;inputs:o;saved:o
 storyTables|스토리의 표와 셀 표시 순서를 조회한다.|Read tables and cell display order in a story.|story:s!|tables:a
@@ -77,7 +94,7 @@ knownLimits|알려진 호환성 차이와 문서 사용 현황을 조회한다.|
 placeInfo|배치할 파일의 종류와 크기를 조사한다.|Inspect a file before placing it.|file:s!@path|type:s;info:o
 describeCommands|엔진 명령과 질의의 설명·인수·결과 목록을 조회한다.|Describe engine commands, arguments and result shapes.||tools:a
 selfCheck|엔진 실행 환경과 기본 기능을 점검한다.|Check engine runtime capabilities.||type:s;os:s;arch:s;version:s;fontFaces:i;fontDirs:a;profiles:i;reader:s?;cache:s;cacheWritable:b;cacheError:s?
-open|문서를 열고 선택적으로 편집 세션을 시작한다.|Open a document and optionally enable editing.|path:s!@path;edit:b=false|type:s;document:o
+open|문서를 열고 선택적으로 편집 세션을 시작한다.|Open a document and optionally enable editing.|path:s!@path;edit:b=false;reload:b=false|type:s;document:o
 render|페이지를 RGBA 이미지로 렌더링한다.|Render a page to an RGBA image.|page:i=0@page-index;scale:n=1@ratio;region:a?@pt;view:o?;display:o?|type:s;page:i;width:i;height:i;region:a?;view:s;stats:o;proofed:b;proofError:s?
 info|열린 문서의 요약 정보를 조회한다.|Read summary information for the open document.||type:s;document:o?
 links|링크 파일을 검색하고 연결 상태를 조회한다.|Resolve linked files and inspect link status.|roots:a=[]@path|type:s;report:o
@@ -108,6 +125,10 @@ package|문서·링크·글꼴을 패키지 폴더로 복사한다.|Package a do
 packagePlan|패키지 작업과 대상 폴더를 미리 검사한다.|Plan packaging and validate its destination.|dir:s?@path;roots:a=[]@path;protectedRoots:a?@path;jobs:i=4;copy:s="os";instructions:o?;appVersion:s="";utcOffsetMinutes:i?@minutes;export:o?;fonts:b=true;links:b=true;pdf:b=false;cjkFonts:b=false|type:s;plan:o
 projectCreate|폴더에 Folio 프로젝트를 만든다.|Create a Folio project in a folder.|dir:s!@path;name:s=""|type:s;project:o
 projectInfo|프로젝트 정보와 폴더 트리를 읽는다.|Read project information and its file tree.|path:s!@path|type:s;project:o;tree:a
+projectMergeAssets|같은 자산을 합치거나 합치기를 취소한다.|Consolidate duplicate asset references or undo a merge.|path:s!@path;keep:s?;undo:b=false|changed:n;canUndo:b
+projectNamedLocations|이 컴퓨터의 프로젝트별 위치를 설정한다.|Read or change this computer's project location bindings.|path:s!@path;name:s?;folder:s?;remove:b?;file:s?;backgroundVerify:b?|settings:o?;missing:a?;candidates:a?
+projectAssetTrashCheck|휴지통 이동 전에 참조를 확인한다.|Guard a native trash operation.|path:s?;file:s?;release:s?|lease:s?
+projectAssets|프로젝트 자산과 쓰인 곳을 읽는다.|Read project assets and their uses.|path:s!@path;verify:b=true;pages:b=true;detail:s?;backgroundStatus:b?;verifyOnOpen:b?|inventory:o?;canUndo:b?;verification:o?
 newDocumentFonts|새 문서에 사용할 글꼴과 기본 글꼴을 나열한다.|List fonts and the default font for new documents.||type:s;fonts:a;default:o
 documentNew|프로젝트 안에 지정 설정의 새 문서를 만든다. untitled("제목 없음-{0}")를 주고 document 를 빼면 프로젝트에 아직 없는 첫 번호로 이름을 짓는다.|Create a document with specified settings in a project. With untitled ("제목 없음-{0}") and no document, it is named with the first number the project does not have yet.|project:s!@path;settings:o!;document:s?;untitled:s?|type:s;result:o
 importPlan|원본 문서의 프로젝트 가져오기 계획을 만든다.|Plan importing a source document into a project.|source:s!@path;project:s!@path;document:s?;roots:a=[]@path;newDocument:b=false|type:s;plan:o
@@ -126,12 +147,14 @@ effects|개체의 투명도와 효과 설정을 조회한다.|Read item transpar
 copy|개체를 엔진 클립보드에 복사한다.|Copy items to the engine clipboard.|ids:a=[]|type:s;count:i
 debugDigest|문서와 조판 상태의 비교용 해시를 계산한다.|Compute comparison digests for document and layout state.||type:s;doc:s;docLen:i;layout:s;layoutLen:i
 conveyor|콘텐츠 수집기의 항목을 관리한다.|Manage content conveyor entries.|action:s="state";ids:a=[];together:b=false;index:i?;step:i?;item:i?|type:s;current:i?;items:a
-save|열린 Folio 문서를 저장한다.|Save the open Folio document.||type:s;path:s;bytes:i;healed:i;parts:i;ms:n
-saveCopy|같은 프로젝트에 Folio 문서 사본을 저장한다.|Save a Folio document copy in the same project.|path:s!@path|type:s;path:s;bytes:i;healed:i;parts:i;ms:n
+save|열린 문서를 저장한다. 바깥 변경을 확인한 뒤 덮어쓰려면 diskHash를 expectedHash로 넘긴다(파일이 없으면 null).|Save the open document. To confirm replacement, pass the reported diskHash as expectedHash (null for a missing file).|expectedHash:v?|type:s;path:s;bytes:i;healed:i;parts:i;ms:n;revision:i;current:b;code:s;expectedHash:s?;diskHash:s?;diskBytes:i?;suggestedPath:s
+saveCopy|같은 프로젝트에 Folio 문서 사본을 저장한다.|Save a Folio document copy in the same project.|path:s!@path;expectedHash:v?|type:s;path:s;bytes:i;healed:i;parts:i;ms:n;revision:i;current:b;code:s;expectedHash:s?;diskHash:s?;diskBytes:i?;suggestedPath:s
 dataMergeCreate|데이터 원본 레코드로 병합 문서를 만든다.|Create a merged document from source records.|path:s!@project-path;delimiter:s="";encoding:s="";platform:s="";preserveSpaces:b=false;margins:a=[36,36,36,36]@pt;fitting:s="proportional";range:s="";linkImages:b=true;multiple:b=false;arrange:s="rows";rowSpacing:n=0@pt;columnSpacing:n=0@pt;removeBlankLines:b=false;centerImage:b=false;name:s?|type:s;documentId:s;relative:s;pages:i;missing:a
 dataMergeExportPdf|데이터 원본 레코드로 병합한 문서를 병합 문서 없이 바로 PDF로 내보낸다.|Merge the source records and write them straight to a PDF without keeping a merged document.|path:s!@project-path;output:s!@project-path;delimiter:s="";encoding:s="";platform:s="";preserveSpaces:b=false;margins:a=[36,36,36,36]@pt;fitting:s="proportional";range:s="";linkImages:b=true;multiple:b=false;arrange:s="rows";rowSpacing:n=0@pt;columnSpacing:n=0@pt;removeBlankLines:b=false;centerImage:b=false|type:s;path:s;pages:i;missing:a;report:o
 exportIdml|문서를 IDML 파일로 내보낸다.|Export the document as IDML.|path:s!@path;contents:s="all"|type:s;path:s;report:o
-lockOverride|열린 문서의 프로젝트 잠금을 인수한다.|Take over the open document lock.||type:s;lock:o;previous:o
+lockOverride|열린 문서의 프로젝트 잠금을 인수한다.|Take over the open document lock.||type:s;lock:o;previous:o;editable:b
+documentDiskState|열린 문서 파일의 바깥 변경을 확인한다.|Compare the open document with its current disk content.|light:b=false|type:s;change:o?;deferred:b
+collab.document.resolveExternal|협업 문서의 외부 변경을 처리한다.|Resolve an external revision of the shared document.|choice:s!;version:s!;path:s?|result:o
 projectStatus|열린 문서의 프로젝트 참조·잠금 상태를 조회한다.|Read project references and lock status.||type:s;status:o;refs:a
 close|현재 엔진 문서 세션을 닫는다.|Close the current engine document session.||type:s
 packageCancel|진행 중인 패키지 작업에 취소를 요청한다.|Request cancellation of active packaging.||type:s;cancelling:b
@@ -182,3 +205,13 @@ fileMetadata|파일에 든 XMP 메타데이터(제목·설명·작성자·저작
 dataMergeUpdateSource|병합 문서가 기억하는 데이터 원본을 병합 때처럼 다시 읽는다(데이터 필드 내용 업데이트 앞). 경로에 없으면 프로젝트 안에서 해시로 찾는다(moved). 돌려준 fields·records·sha256 으로 편집 명령 updateMergedFields 를 보낸다.|Read the data source a merged document remembers again, as the merge read it (before Update Content in Data Fields); when the path has no file it is found in the project by its hash (moved). Send the edit command updateMergedFields with the fields, records and sha256 it returns.|computed:v?|type:s;path:s;state:s;sha256:s;changed:b;fields:a;records:a
 dataMergeLog|병합 문서가 기억하는 서식 문서·데이터 원본과 데이터 필드 업데이트 기록(바꾼 것·둔 것·업데이트마다 요약)을 읽는다.|Read the template and data source a merged document remembers and its data field update log (what changed, what stayed, a summary per update).||type:s;template:o;source:o;updatedAt:v;log:a
 hyperlinkUrlStatus|하이퍼링크 URL 대상의 웹 주소가 응답하는지 확인한다. 네트워크를 쓴다(주소마다 HTTP HEAD, 거절하면 머리글만 읽는 GET; 리디렉션은 5번까지 따라감; 주소마다 시간 제한 timeoutMs, 기본 8000). 결과는 주소마다 상태 코드와 종류(ok·notFound·clientError·serverError·tooManyRedirects·timeout·dns·connect·tls·invalid·notChecked)다. 아무것도 저장하지 않는다.|Check whether the web addresses of URL hyperlink destinations answer. Uses the network (an HTTP HEAD per address, a GET reading only the headers when HEAD is refused; up to 5 redirections followed; a time limit per address, timeoutMs, default 8000). Each address gets its status code and a kind (ok, notFound, clientError, serverError, tooManyRedirects, timeout, dns, connect, tls, invalid, notChecked). Nothing is stored.|urls:a!;timeoutMs:i=8000|type:s;results:a
+recovery.list|사용자 데이터에서 복구할 문서와 원본 변경 여부를 읽는다.|List recoverable documents and whether the original file changed.|project:s?|documents:a
+recovery.restore|선택한 복구본을 저장하지 않은 문서로 연다.|Open the selected recovery generation as an unsaved document.|project:s!;document:s!;generation:i!|document:o;dirty:b
+recovery.discard|선택한 복구본을 버린다. 현재 편집을 버릴 때는 current를 준다.|Discard recovery generations for the document. Pass current when abandoning the open edit.|project:s!;document:s!;generation:i?;current:b=false|
+recovery.interval|마지막 편집부터 복구본을 쓰기까지의 시간(초)을 읽는다.|Read the idle time before a recovery snapshot in seconds.||seconds:i
+recovery.setInterval|자동 저장 간격(초)을 바꾼다. 0은 끔이다.|Set the idle interval in seconds. Zero disables autosave.|seconds:i!|seconds:i
+issue.createFromPrevious|지난 호에서 새 문서를 만든다. repeatPages는 1부터 센다. ordinaryPages는 clear 또는 remove, include는 자원별 선택, variables는 이름별 새 값이다.|Create a new issue in the current project. options accepts repeatPages (one-based), ordinaryPages (clear or remove), include (settings, parents, paragraphStyles, characterStyles, objectStyles, tableStyles, cellStyles, swatches, layers, sections, textVariables) and variables (custom text by name).|source:s!@path;folder:s?@path;name:s!;options:o?|path:s;kept:o;cleared:o;skipped:a
+issue.preview|지난 호의 쪽별 틀과 사용자 정의 텍스트 변수를 읽는다.|Read page frame thumbnails and custom text variables for a previous issue.|source:s!@path|pages:a;variables:o
+objectLabels|개체와 스토리의 종류, 이름, 페이지를 읽는다.|Read the kind, name and pages of objects and stories.|ids:a!;previewSession:s?|type:s;labels:o
+chatReferenceDraft|채팅 초안의 선택 또는 커서에 참조 이름을 연결한다.|Insert linked reference names in a chat draft at UTF-16 selection offsets.|text:s!;start:i!;end:i!;names:a!|draft:o
+collabDragLimits|작업 사본에서 선택한 개체의 이동 범위를 읽는다.|Read the movement limits of selected working-copy objects.|ids:a!|limits:a

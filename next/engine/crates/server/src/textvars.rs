@@ -74,9 +74,9 @@ pub fn uses_output_date(doc: &folio_model::Document) -> bool {
 
 /// The document and its layout as an output now shows them: the Output Date is this moment (oracle textvars: it changes with the
 /// output, not with a save). The document itself is not touched, so a read-only document can be output too.
-pub fn output_now(s: &crate::Session) -> (folio_model::Document, folio_model::layout::DocumentLayout) {
+pub fn output_at(s: &crate::Session, date: Option<&str>) -> (folio_model::Document, folio_model::layout::DocumentLayout) {
     let mut doc = s.doc.clone();
-    doc.facts.output = now_iso();
+    doc.facts.output = date.map(str::to_owned).unwrap_or_else(now_iso);
     let mut layout = folio_text::layout_document(&doc, &s.fonts);
     layout.page_frames = folio_text::layout_master_page_numbers(&doc, &s.fonts, &layout)
         .into_iter()

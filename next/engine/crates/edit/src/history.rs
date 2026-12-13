@@ -23,6 +23,7 @@ pub struct Checkpoint {
     tip: Option<u64>,
 }
 
+#[derive(Clone)]
 pub(super) struct Group {
     pub start: usize,
     pub start_stamp: u64,
@@ -126,9 +127,11 @@ impl Editor {
         for s in txn.splices.iter().rev() { self.unsplice(s); }
         self.where_is.clear();
         if last { self.text_state = txn.text_before.clone(); }
+        if let Some(previous) = &txn.previous_lines { self.recompose.extend(previous.iter().cloned()); }
         let mut out = self.finish(&txn);
         out.parts = out.parts.into_iter().chain(settled).collect::<BTreeSet<_>>().into_iter().collect();
         self.redo.clear();
+        self.history_boundary.redo = 0;
         Ok(out)
     }
 
@@ -138,7 +141,9 @@ impl Editor {
         self.history_epoch += 1;
         let settled = self.preview_settle();
         self.undo.clear();
+        self.history_boundary.undo = 0;
         self.redo.clear();
+        self.history_boundary.redo = 0;
         settled
     }
 

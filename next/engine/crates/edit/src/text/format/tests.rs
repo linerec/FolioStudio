@@ -74,6 +74,40 @@ fn parjust_range_validation_mixed_selection_and_undo() {
     assert_eq!(e.parts(), &before);
 }
 #[test]
+fn range_format_agrees_with_every_character_across_style_boundaries() {
+    let mut e = editor();
+    e.apply("format runs", &[
+        command(1, 3, serde_json::json!({"tracking": 20})),
+        command(5, 6, serde_json::json!({"tracking": 20, "otfStylisticSets": 2})),
+        command(5, 7, serde_json::json!({"leftIndent": 8})),
+        command(2, 2, serde_json::json!({"tracking": 80})),
+    ]).unwrap();
+    let chars: Vec<_> = (0..7).map(|i| e.text_format("s", i, i + 1).unwrap()).collect();
+    assert!(chars[0]["tracking"].is_null());
+    assert_eq!(chars[2]["tracking"], 20.0);
+    assert_eq!(e.text_format("s", 2, 2).unwrap()["tracking"], 80.0);
+    for start in 0..chars.len() {
+        for end in start + 1..=chars.len() {
+            let mut expected = chars[start].as_object().unwrap().clone();
+            for (key, value) in &mut expected {
+                if chars[start + 1..end].iter().any(|ch| ch.get(key) != Some(value)) {
+                    *value = Value::Null;
+                }
+            }
+            assert_eq!(e.text_format("s", start, end).unwrap(), Value::Object(expected),
+                       "range {start}..{end}");
+        }
+    }
+}
+#[test]
+fn range_format_reports_a_later_style_resolution_error() {
+    let mut e = editor();
+    let styles = e.parts.get_mut("Resources/Styles.xml").unwrap();
+    *styles = styles.replace(r#"Name="Bold""#, r#"Name="Bold" BasedOn="CharacterStyle/Bold""#);
+    assert_eq!(e.text_format("s", 0, 2).unwrap()["fontStyle"], "Regular");
+    assert_eq!(e.text_format("s", 0, 7).unwrap_err().code, "invalid");
+}
+#[test]
 fn mixed_readout_and_pending_format_do_not_change_document() {
     let mut e = editor();
     let before = e.parts().clone();

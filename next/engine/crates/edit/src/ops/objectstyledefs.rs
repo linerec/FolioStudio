@@ -104,7 +104,7 @@ fn append(w: &mut Work<'_>, t: &str, ix: &Index, text: String) -> Result<(), Edi
     let group = (0..ix.nodes.len()).find(|&i| ix.local(t, i) == "RootObjectStyleGroup")
         .ok_or_else(|| EditError::new("xml", "no root object style group"))?;
     let at = ix.nodes[group].close_start;
-    let at = t[..at].rfind('\n').map_or(at, |i| i + 1);
+    let at = line_start(t, at);
     w.splice(PART, vec![(at..at, format!("\t\t{text}\n"))])
 }
 

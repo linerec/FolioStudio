@@ -4,6 +4,9 @@ use crate::warn::Warnings;
 use folio_model::{Document, PageItem, Paint};
 use std::collections::{BTreeSet, HashSet};
 
+#[cfg(test)]
+mod tests;
+
 /// Every item of the document: master and spread items (nested), then items anchored in text.
 pub fn for_each_item<'a>(doc: &'a Document, f: &mut dyn FnMut(&'a PageItem)) {
     for s in doc.master_spreads.iter().chain(&doc.spreads) {
@@ -12,18 +15,18 @@ pub fn for_each_item<'a>(doc: &'a Document, f: &mut dyn FnMut(&'a PageItem)) {
         }
     }
     for st in doc.stories.values() {
-        for r in st.all_runs() {
+        st.for_each_run(&mut |r| {
             for i in &r.inline {
                 i.walk(f);
             }
-        }
+        });
     }
 }
 
 pub(crate) fn fonts_used(doc: &Document) -> Vec<(String, String)> {
     let mut set = BTreeSet::new();
     for st in doc.stories.values() {
-        for r in st.all_runs() {
+        st.for_each_run(&mut |r| {
             if r.text.chars().any(|c| c != '\u{FFFC}' && c != '\u{16}') {
                 set.insert((r.attrs.font_family.clone(), r.attrs.font_style.clone()));
                 // a nested line style may set the text in another font
@@ -31,7 +34,7 @@ pub(crate) fn fonts_used(doc: &Document) -> Vec<(String, String)> {
                     set.insert((a.font_family.clone(), a.font_style.clone()));
                 }
             }
-        }
+        });
         // Bullets and numbers are set in their own font.
         for p in &st.paragraphs {
             if let Some(l) = &p.attrs.list {
@@ -44,10 +47,15 @@ pub(crate) fn fonts_used(doc: &Document) -> Vec<(String, String)> {
 
 /// Missing stories, frames, masters and swatches (aggregated into warnings).
 pub(super) fn check_references(doc: &Document, w: &mut Warnings) {
+    let layers: HashSet<&str> = doc.layers.iter().map(|l| l.id.as_str()).collect();
+    let mut missing_layer_count = 0;
     let mut frames = HashSet::new();
     for_each_item(doc, &mut |i| {
         if i.text_frame().is_some() {
             frames.insert(i.id.as_str());
+        }
+        if i.layer.as_deref().is_some_and(|l| !layers.contains(l)) {
+            missing_layer_count += 1;
         }
     });
     let paint_ok = |p: &Paint, w: &mut Warnings| match p {
@@ -57,9 +65,7 @@ pub(super) fn check_references(doc: &Document, w: &mut Warnings) {
         }
         _ => {}
     };
-    let mut items: Vec<&PageItem> = Vec::new();
-    for_each_item(doc, &mut |i| items.push(i));
-    for i in items {
+    for_each_item(doc, &mut |i| {
         paint_ok(&i.fill, w);
         paint_ok(&i.stroke.paint, w);
         if let Some(tf) = i.text_frame() {
@@ -72,7 +78,7 @@ pub(super) fn check_references(doc: &Document, w: &mut Warnings) {
                 }
             }
         }
-    }
+    });
     let masters: HashSet<&str> = doc.master_spreads.iter().map(|s| s.id.as_str()).collect();
     for p in doc.spreads.iter().chain(&doc.master_spreads).flat_map(|s| &s.pages) {
         if let Some(m) = &p.master
@@ -81,16 +87,11 @@ pub(super) fn check_references(doc: &Document, w: &mut Warnings) {
             w.add(format!("page {} uses missing master {m}", p.name));
         }
     }
-    let layers: HashSet<&str> = doc.layers.iter().map(|l| l.id.as_str()).collect();
-    let mut bad_layer = 0;
-    for_each_item(doc, &mut |i| {
-        if i.layer.as_deref().is_some_and(|l| !layers.contains(l)) {
-            bad_layer += 1;
-        }
-    });
-    w.add_n("item on a missing layer", bad_layer);
-    for r in doc.stories.values().flat_map(|s| s.all_runs()) {
-        paint_ok(&r.attrs.fill, w);
-        paint_ok(&r.attrs.stroke, w);
+    w.add_n("item on a missing layer", missing_layer_count);
+    for story in doc.stories.values() {
+        story.for_each_run(&mut |r| {
+            paint_ok(&r.attrs.fill, w);
+            paint_ok(&r.attrs.stroke, w);
+        });
     }
 }

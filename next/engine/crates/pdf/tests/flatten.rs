@@ -90,9 +90,13 @@ fn export_doc(doc: &Document, preset: Preset) -> (Vec<u8>, folio_pdf::Report) {
     export_pages(doc, preset, None)
 }
 
-fn export_pages(doc: &Document, preset: Preset, pages: Option<Vec<usize>>) -> (Vec<u8>, folio_pdf::Report) {
+fn profiles() -> &'static (std::path::PathBuf, std::path::PathBuf) {
     static PROFILES: std::sync::OnceLock<(std::path::PathBuf, std::path::PathBuf)> = std::sync::OnceLock::new();
-    let (cmyk, rgb) = PROFILES.get_or_init(|| (fake_profile(b"CMYK", b"prtr"), fake_profile(b"RGB ", b"mntr")));
+    PROFILES.get_or_init(|| (fake_profile(b"CMYK", b"prtr"), fake_profile(b"RGB ", b"mntr")))
+}
+
+fn export_pages(doc: &Document, preset: Preset, pages: Option<Vec<usize>>) -> (Vec<u8>, folio_pdf::Report) {
+    let (cmyk, rgb) = profiles();
     let fonts = folio_text::FontStore::empty();
     let opts = ExportOptions {
         preset,
@@ -115,6 +119,28 @@ fn deref<'a>(d: &'a lopdf::Document, o: &'a Object) -> &'a Object {
     match o {
         Object::Reference(r) => d.get_object(*r).unwrap(),
         o => o,
+    }
+}
+
+#[test]
+fn x4_embeds_document_rgb_and_output_cmyk_profiles() {
+    let (bytes, _) = export_doc(&document(), Preset::X4);
+    let pdf = lopdf::Document::load_mem(&bytes).unwrap();
+    let (resources, _) = pdf.get_page_resources(pdf.get_pages()[&2]).unwrap();
+    let spaces = deref(&pdf, resources.unwrap().get(b"ColorSpace").unwrap()).as_dict().unwrap();
+    let rgb = spaces.iter()
+        .filter_map(|(_, space)| deref(&pdf, space).as_array().ok())
+        .find(|space| space[0].as_name().ok() == Some(b"ICCBased"))
+        .expect("page RGB color space");
+    let intents = pdf.catalog().unwrap().get(b"OutputIntents").unwrap().as_array().unwrap();
+    let cmyk = intents[0].as_dict().unwrap().get(b"DestOutputProfile").unwrap();
+
+    let (cmyk_path, rgb_path) = profiles();
+    for (reference, channels, path) in [(&rgb[1], 3, rgb_path), (cmyk, 4, cmyk_path)] {
+        let stream = pdf.get_object(reference.as_reference().unwrap()).unwrap().as_stream().unwrap();
+        assert_eq!(stream.dict.get(b"N").unwrap().as_i64().unwrap(), channels);
+        assert_eq!(stream.dict.get(b"Filter").unwrap().as_name().unwrap(), b"FlateDecode");
+        assert_eq!(stream.decompressed_content().unwrap(), std::fs::read(path).unwrap());
     }
 }
 

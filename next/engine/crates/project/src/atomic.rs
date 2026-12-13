@@ -80,12 +80,29 @@ pub fn write_with_fault(target: &Path, fill: &mut dyn FnMut(&mut dyn Write) -> s
 
 /// Writes `target` atomically through the temporary file itself (seekable, for ZIP writers).
 pub fn write_file_with(target: &Path, fill: &mut dyn FnMut(&mut std::fs::File) -> std::io::Result<()>) -> std::io::Result<()> {
+    write_file_checked(target, fill, &mut |_| Ok(()))
+}
+
+pub fn write_file_checked(target: &Path, fill: &mut dyn FnMut(&mut std::fs::File) -> std::io::Result<()>,
+                          before_publish: &mut dyn FnMut(&Path) -> std::io::Result<()>) -> std::io::Result<()> {
+    write_file_then_check(target, fill, |path, file| {
+        drop(file);
+        before_publish(path)
+    })
+}
+
+/// Gives the check ownership of the flushed, synced file. It must close before the rename.
+pub(crate) fn write_file_then_check(
+    target: &Path,
+    fill: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
+    before_publish: impl FnOnce(&Path, std::fs::File) -> std::io::Result<()>,
+) -> std::io::Result<()> {
     let tmp = temp_path(target)?;
     let result = (|| -> std::io::Result<()> {
         let mut file = std::fs::OpenOptions::new().read(true).write(true).create_new(true).open(&tmp)?;
         fill(&mut file)?;
         file.sync_all()?;
-        drop(file);
+        before_publish(&tmp, file)?;
         std::fs::rename(&tmp, target)
     })();
     if result.is_err() {
@@ -109,6 +126,47 @@ pub fn leftovers(dir: &Path) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn delayed_writer_exposes_only_complete_versions() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(4).unwrap()
+            .join("artifacts/extchange-c1-20261023").join(crate::util::uuid_v4());
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("atomic.folio");
+        std::fs::write(&target, b"original").unwrap();
+        let expected = crate::hash::sha256_bytes(b"original");
+        for intervene in [true, false] {
+            let (partial, wait_partial) = std::sync::mpsc::channel();
+            let (resume, wait_resume) = std::sync::mpsc::channel();
+            std::thread::scope(|scope| {
+                let path = &target;
+                scope.spawn(move || {
+                    wait_partial.recv().unwrap();
+                    assert_eq!(std::fs::read(path).unwrap(), b"original");
+                    std::thread::sleep(std::time::Duration::from_millis(40));
+                    if intervene { std::fs::write(path, b"external").unwrap(); }
+                    resume.send(()).unwrap();
+                });
+                let result = write_file_checked(path, &mut |f| {
+                    f.write_all(b"first")?;
+                    partial.send(()).unwrap();
+                    wait_resume.recv().unwrap();
+                    f.write_all(b"second")
+                }, &mut |_| {
+                    if crate::hash::disk_change(path, Some(&expected))?.is_some() {
+                        return Err(std::io::Error::other("conflict"));
+                    }
+                    Ok(())
+                });
+                assert_eq!(result.is_err(), intervene);
+            });
+            let wanted: &[u8] = if intervene { b"external" } else { b"firstsecond" };
+            assert_eq!(std::fs::read(&target).unwrap(), wanted);
+            assert!(leftovers(&dir).is_empty());
+            std::fs::write(&target, b"original").unwrap();
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn injected_failures_keep_the_old_file() {

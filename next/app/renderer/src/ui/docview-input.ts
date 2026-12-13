@@ -16,6 +16,7 @@ import { ownRect } from './turned';
 import { drawingCommand, drawingSettings, useDrawingSettings } from './drawing-settings';
 import { isPlaceTarget } from './place';
 import { columnFrame } from './threading';
+import { keptPortTip } from '../features/collab/kept';
 import { useGuides } from './guides';
 import { usePathTools } from './pathtools';
 import { useTransformTools } from './transformtools';
@@ -37,6 +38,8 @@ import { usePageCoordinates } from './docview-coordinates';
 import { stepZoom, useViewportInput } from './docview-viewport';
 
 import { capture, entryFor, selectionInput, type SelectionDrag, type SelectionText } from './docview-selection';
+
+import { useCollaboration } from "../features/collab/session";
 
 export function useDocumentInput(p: DocWindowProps, labels: SelectionText & { unavailableTool: () => string }) {
   const { vp, rows, doc } = p;
@@ -113,7 +116,7 @@ export function useDocumentInput(p: DocWindowProps, labels: SelectionText & { un
   };
   /** The offsets of the copies the Alt-drag grid makes (none: one copy, or a plain move). */
   const moveCopies = (d: Extract<NonNullable<typeof drag.current>, { kind: 'move' }>) => {
-    const box = d.alt && d.grid ? moveBox(d) : null;
+    const box = d.alt && d.grid && !d.limits ? moveBox(d) : null;
     return box && d.grid ? copyGridOffsets(box, d.by, d.grid) : [];
   };
   const showMove = (d: Extract<NonNullable<typeof drag.current>, { kind: 'move' }>) => {
@@ -134,7 +137,7 @@ export function useDocumentInput(p: DocWindowProps, labels: SelectionText & { un
     const keys = (e: KeyboardEvent) => {
       const d = drag.current;
       // Alt-dragging the selection: the arrows make a grid of copies over the dragged area (Ctrl: the space between), as when drawing (tools-c2)
-      if (d?.kind === 'move' && e.altKey && d.moved && e.key.startsWith('Arrow')) {
+      if (d?.kind === 'move' && !d.limits && e.altKey && d.moved && e.key.startsWith('Arrow')) {
         e.preventDefault(); e.stopImmediatePropagation();
         if (e.type !== 'keydown') return;
         const g = gridKey(d.grid ?? NO_GRID, e.key, e.ctrlKey || e.metaKey);
@@ -297,8 +300,19 @@ export function useDocumentInput(p: DocWindowProps, labels: SelectionText & { un
       .map((pg) => ({ items: p.store.peek(pg.index), dx: pg.spreadOffset[0] - me.spreadOffset[0], dy: pg.spreadOffset[1] - me.spreadOffset[1] }));
   };
 
-  const selection = selectionInput({ labels, p, scale, setDrag: (next) => { drag.current = next; }, geometry, guides, live, anchorControl, tpBrackets, paths, sides,
+  const room = useCollaboration();
+  const participant = !!room?.snapshot && !room.snapshot.status.members;
+  const selection = selectionInput({ participant, labels, p, scale, setDrag: (next) => { drag.current = next; }, geometry, guides, live, anchorControl, tpBrackets, paths, sides,
     smart, smartOn, turnedPage, spreadMates, pxPerPt, snapOn, showMove, moveCopies, setGhost, setSmartDraw, setMarquee });
+
+  const pendingMouseTextPress = useRef<((clicks: number) => void) | null>(null);
+  const onMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    const begin = pendingMouseTextPress.current;
+    if (!begin || e.button !== 0) return;
+    pendingMouseTextPress.current = null;
+    e.preventDefault();
+    begin(e.detail || 1);
+  };
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || !(e.target as HTMLElement).closest('.view')) return;
@@ -363,13 +377,21 @@ export function useDocumentInput(p: DocWindowProps, labels: SelectionText & { un
     }
     if (t === 'type' && tableLinesTool.down(e, here)) { capture(view, e.pointerId); return; }
     if ((t === 'type' || t === 'typeVertical') && here && p.editable) {
-      e.preventDefault();
       const h = hitAt(e.clientX, e.clientY);
       if (h?.leaf.text) {
-        text.begin(here.index, here.x, here.y, h.leaf.id, e.shiftKey, e.detail || 1);
+        const extend = e.shiftKey;
+        const begin = (clicks: number) => text.begin(here.index, here.x, here.y, h.leaf.id, extend, clicks);
+        // Chromium supplies the native mouse click count on mousedown. Canceling pointerdown suppresses that event.
+        if (e.pointerType === 'mouse' && e.isTrusted && !e.detail && !e.defaultPrevented) {
+          pendingMouseTextPress.current = begin;
+        } else {
+          e.preventDefault();
+          begin(e.detail || 1);
+        }
         capture(view, e.pointerId);
         return;
       }
+      e.preventDefault();
     }
     const shape = DRAW_TOOLS[t];
     if (shape && here) {
@@ -521,11 +543,17 @@ export function useDocumentInput(p: DocWindowProps, labels: SelectionText & { un
         const h = hitAt(x, y, false, 4, true);
         const id = h ? (p.tool === 'direct' ? h.leaf.id : h.top.id) : null;
         setHover((old) => (old?.id === id && old?.page === h?.page ? old : id && h ? { page: h.page, id } : null));
+        // the outer port of a kept-thread frame in a collaboration working copy (16-23)
+        const at = pageAt(x, y);
+        const port = at && portAt(p.store.peek(at.index), p.selection, at.index, [at.x, at.y], scale);
+        const tip = port ? keptPortTip(port.item.id, port.port) : '';
+        if (view.title !== tip) view.title = tip;
       });
     }
   };
 
   const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'mouse') pendingMouseTextPress.current = null;
     text.end({ copy: e.ctrlKey || e.metaKey || e.altKey });
     const view = vp.viewRef.current!;
     const d = drag.current;
@@ -647,12 +675,12 @@ export function useDocumentInput(p: DocWindowProps, labels: SelectionText & { un
     } else if (p.selection.length) kind = p.selection[0].content ? 'layoutGraphic' : 'layoutObject';
     p.onContextMenu({ x: e.clientX, y: e.clientY }, kind);
   };
-  const onPointerCancel = () => { transforms.cancel(); gradients.cancel(); coordinates.cancel(); live.cancel(); anchorControl.cancel(); tpBrackets.cancel(); tableLinesTool.cancel(); text.end(); drag.current = null; setGhost(null); setSmartDraw(null); setMarquee(null); setDrawing(null); };
+  const onPointerCancel = () => { pendingMouseTextPress.current = null; transforms.cancel(); gradients.cancel(); coordinates.cancel(); live.cancel(); anchorControl.cancel(); tpBrackets.cancel(); tableLinesTool.cancel(); text.end(); drag.current = null; setGhost(null); setSmartDraw(null); setMarquee(null); setDrawing(null); };
   const onPointerLeave = () => { cursor.set(null); setHover(null); setTpCursor('free'); p.onInkLeave?.(); };
 
   return {
     text, hover, marquee, zoomBox, drawing, drawingSize, setDrawingSize, createDrawing, measure,
     placeLoadedCursor, ghost, smartDraw, sides, guides, paths, live, tpBrackets, tpCursor, pivot, smartCss,
-    pageAt, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onPointerLeave, onDoubleClick, onContextMenu,
+    pageAt, onMouseDown, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onPointerLeave, onDoubleClick, onContextMenu,
   };
 }

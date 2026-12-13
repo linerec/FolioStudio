@@ -7,8 +7,10 @@ import type { Target } from '../print';
 import { type Ghost, type LayerLook, PageOverlay, type SelEntry } from './overlay';
 import { type SmartDraw } from './smartguides';
 import { HiddenMarks } from './hiddenchars';
+import { PagePresence } from '../features/collab/Presence';
 import { NoteMarks } from './notemarks';
 import { PdfCommentMarks } from '../features/pdfcomments/marks';
+import { hintPageJump, pageJumpHints } from './docview-page-jump';
 
 export const queue = new RenderQueue(4);
 
@@ -68,6 +70,8 @@ export const PageCanvas = memo(function PageCanvas(p: PageCanvasProps) {
   const base = useRef<HTMLCanvasElement>(null);
   const detail = useRef<HTMLCanvasElement>(null);
   const [visible, setVisible] = useState(false);
+  const [jumped, setJumped] = useState(false);
+  const drawBase = visible || jumped;
   const [items, setItems] = useState<PageItems | null | undefined>(() => p.store.peek(page.index));
   const baseShown = useRef('');
   const inkKey = ink ? JSON.stringify(ink) : '';
@@ -85,10 +89,22 @@ export const PageCanvas = memo(function PageCanvas(p: PageCanvasProps) {
   useEffect(() => {
     const el = box.current;
     if (!el || !view) return;
-    const io = new IntersectionObserver(([e]) => setVisible(e.isIntersecting), { root: view, rootMargin: '800px' });
+    const io = new IntersectionObserver(entries => {
+      setVisible(entries[entries.length - 1].isIntersecting);
+      setJumped(false);
+    }, { root: view, rootMargin: '800px' });
     io.observe(el);
-    return () => io.disconnect();
-  }, [view]);
+    pageJumpHints.set(el, () => {
+      if (baseShown.current) return;
+      setJumped(true);
+      // Request a fresh sample even if a second jump leaves before the next frame.
+      io.disconnect();
+      io.takeRecords();
+      io.observe(el);
+    });
+    if (page.index === 0) void hintPageJump(view, el);
+    return () => { pageJumpHints.delete(el); io.disconnect(); };
+  }, [view, page.index]);
 
   // page items for the overlay, once visible
   useEffect(() => {
@@ -104,7 +120,7 @@ export const PageCanvas = memo(function PageCanvas(p: PageCanvasProps) {
   useEffect(() => {
     const c = base.current;
     if (!c) return;
-    if (!visible) { c.width = 0; c.height = 0; baseShown.current = ''; return; }
+    if (!drawBase) { c.width = 0; c.height = 0; baseShown.current = ''; return; }
     const target = Math.max(0.125, Math.round(cap * 8) / 8);
     const key = `${target}|${inkKey}|${p.rev}|${regionKey}`;
     if (baseShown.current === key) return;
@@ -114,7 +130,7 @@ export const PageCanvas = memo(function PageCanvas(p: PageCanvasProps) {
       .catch((e) => { if (String(e) !== 'Error: cancelled') console.error('render failed', page.index, String(e)); });
     return () => { live = false; };
     // `ink` changes exactly when `inkKey` does
-  }, [visible, cap, page.index, onPainted, inkKey, p.rev, regionKey]);
+  }, [drawBase, cap, page.index, onPainted, inkKey, p.rev, regionKey]);
 
   useEffect(() => {
     const c = detail.current;
@@ -165,6 +181,7 @@ export const PageCanvas = memo(function PageCanvas(p: PageCanvasProps) {
     <div className="page" ref={box} data-page={page.index} data-region={regionKey} style={{ width: cssW, height: cssH, margin: `${-top * scale}px ${(right - page.width) * scale}px ${(bottom - page.height) * scale}px ${-left * scale}px` }}>
       <canvas ref={base} style={{ position: 'absolute', left: left * scale, top: top * scale, width: renderW * scale, height: renderH * scale }} />
       <canvas ref={detail} className="detail" />
+      {visible&&<PagePresence page={page} scale={scale} items={items} ghost={p.ghost}/>}
       {visible && p.showNotes && <NoteMarks page={page.index} width={page.width} height={page.height} rev={p.rev} />}
       {visible && p.pdfComments && <PdfCommentMarks page={page.index} width={page.width} height={page.height} scale={scale} rev={p.rev} selected={p.pdfCommentSelected} />}
       {visible && p.hiddenChars && <HiddenMarks page={page.index} width={page.width} height={page.height} rev={p.rev} items={items} layers={p.layers} />}

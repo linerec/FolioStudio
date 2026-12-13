@@ -1,0 +1,10 @@
+.page-dialog.preferences-dialog [data-named-locations] label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+}
+[data-named-locations] button + button,
+[data-named-locations] label + button {
+  margin-inline-start: 6px;
+}

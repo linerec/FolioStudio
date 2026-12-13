@@ -29,6 +29,7 @@ const parentOf = (path: string) => (path.includes('/') ? path.slice(0, path.last
 export type ExplorerActions = {
   /** A Folio document (project-relative): its window. */
   open: (rel: string) => void;
+  openAssets: () => void;
   openBook: (rel: string) => void;
   openLibrary: (rel: string) => void;
   /** A picture or PDF (whole path) into the loaded place cursor; null while no document can take it (with the reason). */
@@ -39,6 +40,7 @@ export type ExplorerActions = {
   reveal: (file: string) => void;
   refresh: () => void;
   newDocument: () => void;
+  newIssue: (source: string) => void;
   /** File ▸ New ▸ Book / Library in a folder of the project ('' the project folder). */
   newBook: (folder: string) => void;
   newLibrary: (folder: string) => void;
@@ -189,6 +191,7 @@ function Explorer(p: Props) {
       'ex.open': { label: row?.kind === 'image' || row?.kind === 'pdf' ? tr('가져와 놓기') : row?.kind === 'indesign' ? tr('프로젝트로 가져오기…') : row?.kind === 'dir' ? (row.open ? tr('접기') : tr('펼치기')) : tr('열기'), keys: ['Enter'],
         run: row && (!(row.kind === 'image' || row.kind === 'pdf') || actions.place) ? () => activate(row) : undefined,
         why: row && (row.kind === 'image' || row.kind === 'pdf') && !actions.place ? actions.placeWhy : undefined },
+      'ex.newIssue': { label: tr('지난 호에서 새 문서…'), run: () => actions.newIssue(rel) },
       'ex.newDocument': { label: tr('새 문서…'), run: actions.newDocument },
       'ex.newBook': { label: folder ? tr('이 폴더에 새 책…') : tr('새 책…'), run: () => actions.newBook(folder) },
       'ex.newLibrary': { label: folder ? tr('이 폴더에 새 라이브러리…') : tr('새 라이브러리…'), run: () => actions.newLibrary(folder) },
@@ -198,20 +201,23 @@ function Explorer(p: Props) {
       'ex.copyPath': { label: tr('프로젝트 상대 경로 복사'), run: rel ? () => { void navigator.clipboard.writeText(rel).then(() => actions.note(tr('복사했습니다: {0}', { 0: rel })), () => actions.note(tr('클립보드에 쓰지 못했습니다'))); } : undefined },
       'ex.rename': { label: tr('이름 바꾸기'), keys: ['F2'], why: RENAME_WHY() },
       'ex.delete': { label: tr('삭제'), why: DELETE_WHY() },
+      'ex.assets': { label: tr('프로젝트 자산'), run: actions.openAssets },
       'ex.refresh': { label: tr('새로 고침'), run: actions.refresh },
     };
     return c;
   }, [menu, actions, activate, project]);  // eslint-disable-line react-hooks/exhaustive-deps
   const menuItems: MenuEntry[] = menu?.row
-    ? [{ cmd: 'ex.open' }, { sep: true }, { cmd: 'ex.newDocument' }, { cmd: 'ex.newBook' }, { cmd: 'ex.newLibrary' }, { cmd: 'ex.newFolder' }, { cmd: 'ex.import' }, { sep: true }, { cmd: 'ex.reveal' }, { cmd: 'ex.copyPath' }, { sep: true }, { cmd: 'ex.rename' }, { cmd: 'ex.delete' }]
-    : [{ cmd: 'ex.newDocument' }, { cmd: 'ex.newBook' }, { cmd: 'ex.newLibrary' }, { cmd: 'ex.newFolder' }, { cmd: 'ex.import' }, { sep: true }, { cmd: 'ex.reveal' }, { cmd: 'ex.refresh' }];
+    ? [{ cmd: 'ex.open' }, ...(menu.row.kind === 'document' ? [{ cmd: 'ex.newIssue' }] : []), { sep: true }, { cmd: 'ex.newDocument' }, { cmd: 'ex.newBook' }, { cmd: 'ex.newLibrary' }, { cmd: 'ex.newFolder' }, { cmd: 'ex.import' }, { sep: true }, { cmd: 'ex.reveal' }, { cmd: 'ex.copyPath' }, { sep: true }, { cmd: 'ex.rename' }, { cmd: 'ex.delete' }]
+    : [{ cmd: 'ex.assets' }, { sep: true }, { cmd: 'ex.newDocument' }, { cmd: 'ex.newBook' }, { cmd: 'ex.newLibrary' }, { cmd: 'ex.newFolder' }, { cmd: 'ex.import' }, { sep: true }, { cmd: 'ex.reveal' }, { cmd: 'ex.refresh' }];
 
   // the view's tab says "Explorer"; this head names the project and holds its buttons (the panel's fold is the dock's, uix-d2)
   const head = (
     <header className="sb-head ex-head">
       <span className="sb-twisty">
         <Icon name="project" size={14} />
-        {project ? <b className="sb-title sb-project" title={project.info.root}>{project.info.name}</b> : <span className="sb-title">{tr('열린 프로젝트가 없습니다.')}</span>}
+        {project ? <button type="button" className="sb-title sb-project" title={project.info.root} aria-haspopup="menu"
+          onClick={e => { const r = e.currentTarget.getBoundingClientRect(); setMenu({x:r.left, y:r.bottom, row:null}); }}
+          onContextMenu={e => { e.preventDefault(); setMenu({x:e.clientX, y:e.clientY, row:null}); }}>{project.info.name}</button> : <span className="sb-title">{tr('열린 프로젝트가 없습니다.')}</span>}
       </span>
       {project && (
         <span className="sb-actions">

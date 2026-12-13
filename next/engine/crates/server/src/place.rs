@@ -6,11 +6,13 @@ use folio_project::{
     format::{RefKind, Reference},
     paths,
 };
+use folio_project::named_locations;
 use serde_json::{Value, json};
 use std::{collections::HashMap, path::{Path, PathBuf}};
 
 /// Add the project's recorded content hashes without opening the linked files.
-pub fn describe_links(graphics: &crate::edit::Graphics, rows: &mut [Value]) {
+pub fn describe_links(opened: Option<&folio_project::open::Opened>, graphics: &crate::edit::Graphics, rows: &mut [Value]) {
+    let root = opened.and_then(|doc| doc.project.root.canonicalize().ok());
     let references: HashMap<_, _> = graphics.references.iter().map(|r| (r.id.as_str(), r)).collect();
     let owners: HashMap<_, _> = graphics.synced.iter().filter_map(|g| {
         Some((g.self_id.as_str(), *references.get(g.link.as_deref()?)?))
@@ -18,7 +20,28 @@ pub fn describe_links(graphics: &crate::edit::Graphics, rows: &mut [Value]) {
     for row in rows {
         if let Some(reference) = row["owner"].as_str().and_then(|owner| owners.get(owner)) {
             row["sha256"] = json!(reference.sha256);
-            row["projectPath"] = json!(reference.path);
+            row["projectPath"] = json!(named_locations::recorded_path(reference));
+            if let Some(portable) = named_locations::portable(reference) {
+                row["recorded"] = json!(portable);
+                row["name"] = json!(portable.rsplit('/').next());
+            }
+            if let Some((doc, root)) = opened.zip(root.as_deref()) {
+                let previous = doc.state(&reference.id).map(|s| s.state);
+                let verified = crate::asset_verification::finding(root, doc, reference);
+                let portable = named_locations::portable(reference);
+                let status = verified.or_else(|| previous.filter(|s| *s == "pending" || portable.is_some()));
+                match status {
+                    Some("changed") => row["status"] = json!("modified"),
+                    Some("ok") if reference.status.as_deref() != Some("modified") => row["status"] = json!("found"),
+                    Some("pending") => row["status"] = json!("pending"),
+                    Some("missing") if previous != Some("moved") => row["status"] = json!("missing"),
+                    Some("unconfigured") => {
+                        row["status"] = json!("missing");
+                        row["unconfiguredLocation"] = json!(portable.and_then(named_locations::split).map(|(name,_)| name));
+                    }
+                    _ => {}
+                }
+            }
         }
     }
 }
@@ -153,6 +176,8 @@ pub fn prepare(req: &Value, cur: &Session, es: &EditState) -> Result<(Value, Pre
             }
             continue;
         };
+        let location = cmd.get("namedLocation").map(|v| v.as_str().ok_or("namedLocation must be a name")).transpose()?;
+        if location.is_some() && cur.folio.is_none() { return Err("namedLocation requires a project".into()); }
         let file = PathBuf::from(file);
         let info = folio_links::probe::probe(&file).map_err(|e| probe_message(&e))?;
         let pdf = cmd.get("pdf").map(|v| serde_json::from_value::<folio_links::pdfplace::Options>(v.clone())).transpose().map_err(|e| format!("PDF options: {e}"))?
@@ -164,8 +189,19 @@ pub fn prepare(req: &Value, cur: &Session, es: &EditState) -> Result<(Value, Pre
                 .map_err(|e| format!("읽을 수 없는 그림 색 프로필: {e}"))?;
         }
         if let Some(f) = &cur.folio {
+            if cmd["op"] == "relinkGraphic" && let Some(id) = cmd["id"].as_str() {
+                let manifest = &f.opened.manifest;
+                let records = es.graphics.as_ref().map_or(manifest.graphics.as_slice(), |g| g.synced.as_slice());
+                if let Some(link) = records.iter().find(|g| g.self_id == id || g.frame.as_deref() == Some(id)
+                    || g.link_self.as_deref() == Some(id)).and_then(|g| g.link.as_deref())
+                    && let Some(r) = es.graphics.iter().flat_map(|g| &g.references).chain(&manifest.references).find(|r| r.id == link) {
+                    crate::version_history::archive_reference(f, r)?;
+                }
+            }
             let ext = source.extension();
-            let (reference, path) = import_link(&file, ext, f, es, &mut prepared)?;
+            let (reference, path) = if let Some(name) = location {
+                named_link(&file, name, f, es, &mut prepared)?
+            } else { import_link(&file, ext, f, es, &mut prepared)? };
             source = folio_edit::GraphicSource::read_with_pdf(
                 &path,
                 format!("{}{}", folio_project::format::REF_SCHEME, reference.id),
@@ -181,6 +217,7 @@ pub fn prepare(req: &Value, cur: &Session, es: &EditState) -> Result<(Value, Pre
         }
         let object = cmd.as_object_mut().expect("graphic command has a string op and file field");
         object.remove("file");
+        object.remove("namedLocation");
         object.remove("pdf");
         object.remove("options");
         cmd["source"] = json!(source);
@@ -291,6 +328,30 @@ pub fn import_link(
         prepared.refs.push(r.clone());
         (r, path)
     };
+    remember_source(prepared, reference, path, size)
+}
+
+fn named_link(file: &Path, name: &str, f: &crate::project::FolioSession, es: &EditState, prepared: &mut Prepared) -> Result<(Reference,PathBuf),String> {
+    let project = &f.opened.project;
+    let settings = named_locations::load(project).map_err(|e| e.to_string())?;
+    let path = file.canonicalize().map_err(|e| e.to_string())?;
+    if path.starts_with(project.root.canonicalize().map_err(|e| e.to_string())?) { return Err("file is already in project".into()); }
+    let address = settings.candidate(name, &path).ok_or("file is outside named location")?;
+    if settings.resolve(&address).as_ref() != Ok(&path) { return Err("ambiguous location path".into()); }
+    let (digest,size) = folio_project::hash::sha256_file(&path).map_err(|e| e.to_string())?;
+    let existing = es.graphics.iter().flat_map(|g| &g.references).chain(&prepared.refs)
+        .find(|r| named_locations::portable(r) == Some(&address) && r.sha256.as_ref() == Some(&digest) && r.bytes == Some(size));
+    let reference = if let Some(r) = existing { r.clone() } else {
+        let r = Reference { id: format!("r{}", folio_project::util::short_id()), kind: RefKind::Link,
+            path: None, sha256: Some(digest), bytes: Some(size), hint: Some(address), original_name: None,
+            status: Some("named".into()), font: None, extra: Default::default() };
+        prepared.refs.push(r.clone());
+        r
+    };
+    remember_source(prepared, reference, path, size)
+}
+
+fn remember_source(prepared: &mut Prepared, reference: Reference, path: PathBuf, size: u64) -> Result<(Reference,PathBuf),String> {
     let m = std::fs::metadata(&path).map_err(|e| e.to_string())?;
     let time = m
         .modified()
@@ -325,7 +386,8 @@ pub fn snapshot(
             let file = r
                 .path
                 .as_ref()
-                .and_then(|p| paths::resolve_on_disk(&o.project.root, p));
+                .and_then(|p| paths::resolve_on_disk(&o.project.root, p))
+                .or_else(|| named_locations::load(&o.project).ok()?.resolve(named_locations::portable(r)?).ok());
             let m = file.as_ref().and_then(|p| std::fs::metadata(p).ok());
             let mtime = m
                 .as_ref()

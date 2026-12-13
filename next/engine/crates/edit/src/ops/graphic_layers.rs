@@ -68,7 +68,7 @@ fn apply(w: &mut Work<'_>, ids: &[String], layers: &Option<Vec<Layer>>, change: 
             return Err(EditError::new("unsupported", "layer options are supported for PDF and PSD pictures"));
         }
         let old = ix.attr(&text, content.graphic, "Self").ok_or_else(|| EditError::new("invalid", "picture has no identifier"))?;
-        let new = w.new_id();
+        let new = w.new_id()?;
         let mut edits = vec![attr_edit(&ix, &text, content.graphic, "Self", &new)];
         let comp_node = ix.named(&text, content.graphic, "LayerCompOption").first().copied();
         if let Some(options) = ix.named(&text, content.graphic, "GraphicLayerOption").first().copied() {

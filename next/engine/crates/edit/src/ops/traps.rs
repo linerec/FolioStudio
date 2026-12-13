@@ -113,6 +113,7 @@ fn rename_in_pages(w: &mut Work<'_>, old: &str, new: &str) -> Result<(), EditErr
 /// Window ▸ Output ▸ Trap Presets ▸ New / Preset Options: `id` empty creates, otherwise edits. A name already
 /// used by another preset is refused (InDesign: `add` fails).
 pub(crate) fn save(w: &mut Work<'_>, p: &Preset) -> Result<(), EditError> {
+    super::default_resources::ensure(w, &folio_idml::default_resources::TRAPS)?;
     let (t, ix) = scan(w, STYLES)?;
     let existing = if p.id.is_empty() { None } else {
         Some(ix.by_self(&t, &p.id).filter(|&i| ix.local(&t, i) == KIND).ok_or_else(|| EditError::new("notFound", format!("trap preset {}", p.id)))?)
@@ -144,6 +145,7 @@ pub(crate) fn save(w: &mut Work<'_>, p: &Preset) -> Result<(), EditError> {
 
 /// Trap Presets panel menu ▸ Duplicate Preset: a copy with `name` (empty: InDesign's own copy name).
 pub(crate) fn duplicate(w: &mut Work<'_>, id: &str, name: &str) -> Result<(), EditError> {
+    super::default_resources::ensure(w, &folio_idml::default_resources::TRAPS)?;
     let (t, ix) = scan(w, STYLES)?;
     let i = ix.by_self(&t, id).filter(|&i| ix.local(&t, i) == KIND).ok_or_else(|| EditError::new("notFound", format!("trap preset {id}")))?;
     let base = read(&ix, &t, i);
@@ -167,6 +169,7 @@ fn copy_name(ix: &Index, t: &str, base: &str) -> String {
 
 /// Trap Presets panel menu ▸ Delete Preset: `replacement` takes the pages that used `id`.
 pub(crate) fn delete(w: &mut Work<'_>, id: &str, replacement: &str) -> Result<(), EditError> {
+    super::default_resources::ensure(w, &folio_idml::default_resources::TRAPS)?;
     let (t, ix) = scan(w, STYLES)?;
     let i = ix.by_self(&t, id).filter(|&i| ix.local(&t, i) == KIND).ok_or_else(|| EditError::new("notFound", format!("trap preset {id}")))?;
     if replacement.is_empty() { return Err(EditError::new("invalid", "deleting a trap preset needs a replacement")); }
@@ -182,6 +185,7 @@ pub(crate) fn delete(w: &mut Work<'_>, id: &str, replacement: &str) -> Result<()
 /// Trap Presets panel menu ▸ Assign Trap Preset: the pages `pages` use `preset` (document pages and parent pages: InDesign
 /// takes both, trapx.ko.md). Nothing changes when one page is unknown.
 pub(crate) fn assign(w: &mut Work<'_>, pages: &[String], preset: &str) -> Result<(), EditError> {
+    super::default_resources::ensure(w, &folio_idml::default_resources::TRAPS)?;
     let (t, ix) = scan(w, STYLES)?;
     ix.by_self(&t, preset).filter(|&i| ix.local(&t, i) == KIND).ok_or_else(|| EditError::new("notFound", format!("trap preset {preset}")))?;
     if pages.is_empty() { return Err(EditError::new("invalid", "no pages to assign")); }

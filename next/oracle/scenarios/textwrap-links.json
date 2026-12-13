@@ -1,0 +1,97 @@
+{
+  "fixture": "textwrap-links",
+  "scenarios": [
+    {
+      "name": "noop",
+      "text": true,
+      "steps": []
+    },
+    {
+      "name": "textwrap-before",
+      "text": true,
+      "steps": [
+        {
+          "op": "insertText",
+          "target": "source",
+          "at": 7,
+          "text": "Q"
+        }
+      ]
+    },
+    {
+      "name": "textwrap-after",
+      "text": true,
+      "steps": [
+        {
+          "op": "insertText",
+          "target": "source",
+          "at": 10,
+          "text": "Q"
+        }
+      ]
+    },
+    {
+      "name": "textwrap-inside",
+      "text": true,
+      "steps": [
+        {
+          "op": "insertText",
+          "target": "source",
+          "at": 8,
+          "text": "Q"
+        }
+      ]
+    },
+    {
+      "name": "textwrap-remove",
+      "text": true,
+      "steps": [
+        {
+          "op": "deleteText",
+          "target": "source",
+          "start": 7,
+          "end": 10
+        }
+      ]
+    },
+    {
+      "name": "textwrap-across",
+      "text": true,
+      "steps": [
+        {
+          "op": "deleteText",
+          "target": "source",
+          "start": 6,
+          "end": 9
+        }
+      ]
+    },
+    {
+      "name": "textwrap-break",
+      "text": true,
+      "steps": [
+        {
+          "op": "insertText",
+          "target": "source",
+          "at": 8,
+          "text": "\r"
+        }
+      ]
+    },
+    {
+      "name": "textwrap-format",
+      "text": true,
+      "steps": [
+        {
+          "op": "textFormat",
+          "target": "source",
+          "start": 8,
+          "end": 9,
+          "props": {
+            "pointSize": 17.25
+          }
+        }
+      ]
+    }
+  ]
+}

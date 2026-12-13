@@ -11,6 +11,9 @@ pub(super) fn all(parts: &std::collections::BTreeMap<String,String>) -> Result<V
 }
 
 pub(crate) fn save(w: &mut Work<'_>, style: &TocStyle) -> Result<(), EditError> {
+    if style.id == folio_idml::default_resources::TOC_ID {
+        crate::ops::default_resources::ensure(w, &folio_idml::default_resources::TOC)?;
+    }
     let doc=folio_idml::read_parts(w.ed.parts(),std::path::Path::new("toc.idml"),&Default::default()).map_err(|e|EditError::new("xml",e.to_string()))?;
     let mut normalized=style.clone();
     for entry in &mut normalized.entries {
@@ -31,7 +34,7 @@ pub(crate) fn save(w: &mut Work<'_>, style: &TocStyle) -> Result<(), EditError> 
     if all.iter().any(|s| s.name == style.name && s.id != style.id) {
         return Err(EditError::new("invalid", "같은 이름의 목차 스타일이 있습니다"));
     }
-    let id = if style.id.is_empty() { w.new_id() } else { style.id.clone() };
+    let id = if style.id.is_empty() { w.new_id()? } else { style.id.clone() };
     let found = if style.id.is_empty() { None } else { Some(w.find(&id)?) };
     let mut t = if let Some((part, ix, i)) = &found {
         if ix.local(w.text(part)?, *i) != "TOCStyle" { return Err(EditError::new("invalid", "목차 스타일이 아닙니다")); }

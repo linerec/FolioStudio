@@ -1,100 +1,47 @@
 //! Writes font subsets and image objects, including their masks and profiles.
 
 use super::Refs;
+use super::color_spaces::{ImageProfile, write_icc_profile};
 use crate::registry::Registry;
 use crate::{colors, fonts, images, EmbeddedFont};
 use folio_text::FontStore;
-use pdf_writer::types::{CidFontType, FontFlags, SystemInfo, UnicodeCmap};
-use pdf_writer::{Filter, Name, Pdf, Ref, Str};
+use pdf_writer::{Filter, Name, Pdf, Ref};
 use std::collections::{BTreeMap, HashMap};
+
+mod font_subset;
+#[cfg(test)]
+mod tests;
 
 pub(super) fn write_fonts(
     pdf: &mut Pdf,
     refs: &mut Refs,
     reg: &mut Registry<'_>,
     fonts: &FontStore,
-    font_ids: &[u32],
-    subsets: &[Result<fonts::Subset, String>],
+    subsets: &[fonts::SubsetResult],
     level: u32,
 ) -> (HashMap<u32, Ref>, Vec<EmbeddedFont>) {
     let mut font_refs: HashMap<u32, Ref> = HashMap::new();
     let mut fonts_embedded = Vec::new();
-    for (i, sub) in subsets.iter().enumerate() {
-        let fid = font_ids[i];
+    for (fid, sub) in subsets {
         match sub {
-            Ok(s) => {
-                let type0 = refs.next();
-                font_refs.insert(fid, type0);
-                let (cid, desc, file, tu) = (refs.next(), refs.next(), refs.next(), refs.next());
-                let base = format!("{}+{}", s.tag, s.postscript);
-                {
-                    let mut f = pdf.type0_font(type0);
-                    f.base_font(Name(base.as_bytes()));
-                    f.encoding_predefined(Name(b"Identity-H"));
-                    f.descendant_font(cid);
-                    f.to_unicode(tu);
-                }
-                {
-                    let mut c = pdf.cid_font(cid);
-                    c.subtype(if s.cff { CidFontType::Type0 } else { CidFontType::Type2 });
-                    c.base_font(Name(base.as_bytes()));
-                    c.system_info(SystemInfo { registry: Str(b"Adobe"), ordering: Str(b"Identity"), supplement: 0 });
-                    c.font_descriptor(desc);
-                    c.default_width(0.0);
-                    c.widths().consecutive(0, s.widths.iter().copied());
-                    if !s.cff {
-                        c.cid_to_gid_map_predefined(Name(b"Identity"));
-                    }
-                }
-                {
-                    let mut d = pdf.font_descriptor(desc);
-                    d.name(Name(base.as_bytes()));
-                    d.flags(FontFlags::from_bits_truncate(s.flags));
-                    d.bbox(pdf_writer::Rect::new(s.bbox[0], s.bbox[1], s.bbox[2], s.bbox[3]));
-                    d.italic_angle(s.italic_angle);
-                    d.ascent(s.ascent);
-                    d.descent(s.descent);
-                    d.cap_height(s.cap_height);
-                    d.stem_v(s.stem_v);
-                    if s.cff {
-                        d.font_file3(file);
-                    } else {
-                        d.font_file2(file);
-                    }
-                }
-                let data = images::flate(&s.data, 9.min(level + 3));
-                {
-                    let mut st = pdf.stream(file, &data);
-                    st.filter(Filter::FlateDecode);
-                    if s.cff {
-                        st.pair(Name(b"Subtype"), Name(b"CIDFontType0C"));
-                    } else {
-                        st.pair(Name(b"Length1"), s.data.len() as i32);
-                    }
-                }
-                let mut cmap = UnicodeCmap::new(Name(b"Custom"), SystemInfo { registry: Str(b"Adobe"), ordering: Str(b"UCS"), supplement: 0 });
-                for (gid, text) in s.unicode.iter().enumerate() {
-                    if !text.is_empty() {
-                        cmap.pair_with_multiple(gid as u16, text.chars());
-                    }
-                }
-                let cmap_data = images::flate(&cmap.finish().into_vec(), level);
-                pdf.cmap(tu, &cmap_data).filter(Filter::FlateDecode);
-                let notdef = reg.fonts.entries.get(&fid).map_or(0, |e| e.notdef_drawn);
+            Ok(subset) => {
+                let type0 = font_subset::write_font_subset(pdf, refs, subset, level);
+                font_refs.insert(*fid, type0);
+                let notdef = reg.fonts.entries.get(fid).map_or(0, |e| e.notdef_drawn);
                 if notdef > 0 {
-                    reg.warn.add("font", format!("{} glyphs missing from {} drawn as .notdef", notdef, s.postscript), None, None);
+                    reg.warn.add("font", format!("{} glyphs missing from {} drawn as .notdef", notdef, subset.postscript), None, None);
                 }
                 fonts_embedded.push(EmbeddedFont {
-                    postscript: s.postscript.clone(),
-                    file: s.file.clone(),
-                    format: if s.cff { "CIDFontType0C".into() } else { "CIDFontType2".into() },
-                    glyphs: s.widths.len(),
-                    bytes: s.data.len(),
+                    postscript: subset.postscript.clone(),
+                    file: subset.file.clone(),
+                    format: if subset.cff { "CIDFontType0C".into() } else { "CIDFontType2".into() },
+                    glyphs: subset.widths.len(),
+                    bytes: subset.data.len(),
                     notdef,
                 });
             }
             Err(e) => {
-                let name = fonts.face_info(fid).map(|f| f.postscript.clone()).unwrap_or_default();
+                let name = fonts.face_info(*fid).map(|f| f.postscript.clone()).unwrap_or_default();
                 reg.warn.add("font", format!("font {name} could not be embedded ({e}); its text is missing"), None, None);
             }
         }
@@ -107,13 +54,22 @@ pub(super) struct ImageColorRefs<'a> {
     pub(super) cs_refs: &'a [Ref],
     pub(super) rgb_cs_ref: Option<Ref>,
     pub(super) oi_profile_ref: Ref,
-    pub(super) image_profile_refs: &'a HashMap<u64, Ref>,
+    pub(super) image_profile_refs: &'a HashMap<u64, ImageProfile>,
 }
 
 pub(super) struct WrittenImages {
     pub(super) refs: Vec<Option<Ref>>,
     pub(super) alpha: Vec<bool>,
     pub(super) counts: BTreeMap<String, usize>,
+}
+
+pub(super) fn write_gray_mask(pdf: &mut Pdf, reference: Ref, width: i32, height: i32, compressed: &[u8]) {
+    let mut image = pdf.image_xobject(reference, compressed);
+    image.width(width);
+    image.height(height);
+    image.color_space().device_gray();
+    image.bits_per_component(8);
+    image.filter(Filter::FlateDecode);
 }
 
 pub(super) fn write_images(
@@ -158,7 +114,7 @@ pub(super) fn write_images(
                             x.color_space().device_cmyk();
                         }
                         images::ImgSpace::Rgb(Some(p)) => {
-                            x.color_space().icc_based(image_profile_refs[&colors::fnv(p)]);
+                            x.color_space().icc_based(image_profile_refs[&colors::fnv(p)].reference);
                         }
                         images::ImgSpace::Rgb(None) => {
                             x.pair(Name(b"ColorSpace"), rgb_cs_ref.unwrap_or(oi_profile_ref));
@@ -193,12 +149,7 @@ pub(super) fn write_images(
                     x.filter(Filter::FlateDecode);
                 }
                 if let (Some(m), Some(data)) = (smask, smask_data) {
-                    let mut x = pdf.image_xobject(m, &data);
-                    x.width(img.width as i32);
-                    x.height(img.height as i32);
-                    x.color_space().device_gray();
-                    x.bits_per_component(8);
-                    x.filter(Filter::FlateDecode);
+                    write_gray_mask(pdf, m, img.width as i32, img.height as i32, &data);
                 }
                 image_refs.push(Some(r));
                 image_alpha.push(smask.is_some());
@@ -223,15 +174,9 @@ pub(super) fn write_images(
             }
         }
     }
-    for (p, r) in image_profile_refs {
-        if let Some(bytes) = encoded.iter().flatten().find_map(|e| match &e.space {
-            images::ImgSpace::Rgb(Some(b)) if colors::fnv(b) == *p => Some(b.clone()),
-            _ => None,
-        }) {
-            let data = images::flate(&bytes, level);
-            let mut st = pdf.icc_profile(*r, &data);
-            st.n(3);
-            st.filter(Filter::FlateDecode);
+    for profile in image_profile_refs.values() {
+        if let Ok(images::Encoded { space: images::ImgSpace::Rgb(Some(bytes)), .. }) = &encoded[profile.first_image] {
+            write_icc_profile(pdf, profile.reference, bytes, 3, level);
         }
     }
     WrittenImages { refs: image_refs, alpha: image_alpha, counts: images_written }

@@ -4,6 +4,7 @@
 // its cloud libraries), and floating panels for the rest (opened from the Window menu).
 // Since uix-d1 (2026-11-20) there are three dock areas (left, right, bottom), each a split tree of tab groups, and a drag shows where
 // a panel will land (join the tabs, split a group on one side, a new column or row at an area edge, an icon, or floating).
+import { SidebarUnread, useChannelsState } from '../features/collab/chat/state';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { Commands } from './commands';
 import { Icon } from './icons';
@@ -18,6 +19,11 @@ import { canPopOut, type Dock, type HiddenPanels } from './dock-state';
 
 export { PANEL_META, VIEWS, type PanelId, type ViewId } from './dock-panels';
 export { CLASSIC, canPopOut, useDock, withViews, type Dock, type DockReply, type DockState, type HiddenPanels, type SidebarSeed } from './dock-state';
+
+function usePanelTitle() {
+  const space = useChannelsState()?.space;
+  return (id: PanelId) => id === 'ai' && space ? tr('대화') : PANEL_META[id].title;
+}
 
 const POP_OUT_WHY = () => tr('이 기기에서는 창을 하나만 쓸 수 있어 패널을 다른 창으로 떼어 낼 수 없습니다.');
 
@@ -51,7 +57,7 @@ const shownIn = (panels: PanelId[], hide?: HiddenPanels) => (hide ? panels.filte
 
 /** The dock's own menu items for a group (the panel menu's "Docking" submenu, and the context menu of the tab strip): where to send
  *  it, float it or dock it back, maximize, fold, close. The same as dragging it, so the keyboard can do it too. */
-function groupMenu(dock: Dock, zone: Zone, group: number): { items: MenuEntry[]; commands: Commands } {
+function groupMenu(dock: Dock, zone: Zone, group: number, panelTitle: (id: PanelId) => string): { items: MenuEntry[]; commands: Commands } {
   const s = dock.state;
   const g = zoneGroups(s, zone)[group] ?? [];
   const commands: Commands = {};
@@ -83,7 +89,7 @@ function groupMenu(dock: Dock, zone: Zone, group: number): { items: MenuEntry[];
   // every tab of the group (a group of many tabs shows only some of them in its strip)
   if (g.length > 1) {
     const shown = zone === 'floating' ? s.floating[group]?.active : (s.active[g[0]] ?? g[0]);
-    const tabs: MenuEntry[] = g.map((id) => { const cmd = `dock.tab.${id}`; commands[cmd] = { label: PANEL_META[id as PanelId]?.title ?? id, run: () => { dock.apply({ op: 'setActive', panel: id }); }, checked: id === shown }; return { cmd }; });
+    const tabs: MenuEntry[] = g.map((id) => { const cmd = `dock.tab.${id}`; commands[cmd] = { label: panelTitle(id as PanelId), run: () => { dock.apply({ op: 'setActive', panel: id }); }, checked: id === shown }; return { cmd }; });
     items.push({ sep: true }, { label: tr('탭'), sub: tabs });
   }
   return { items, commands };
@@ -107,6 +113,7 @@ function PanelFrame({ panels, active: chosen, onTab, onClose, host, onDragStart,
   /** This group has its area to itself for now (area groups); the title strip shows a button that gives the others back. */
   maximized?: boolean;
 }) {
+  const panelTitle = usePanelTitle();
   const [menu, setMenu] = useState<{ at: DOMRect; dockOnly: boolean } | null>(null);
   const active = hide?.has(chosen) ? shownIn(panels, hide)[0] ?? chosen : chosen;
   const head = useRef<HTMLElement | null>(null);
@@ -123,7 +130,7 @@ function PanelFrame({ panels, active: chosen, onTab, onClose, host, onDragStart,
     else if (tab.right > box.left + room) h.scrollLeft += tab.right - (box.left + room) + 4;
   }, [active, panels.length]);
   const own = host.menu(active);
-  const docking = menu ? groupMenu(dock, zone, group) : null;
+  const docking = menu ? groupMenu(dock, zone, group, panelTitle) : null;
   // the panel menu (≡) stays InDesign's; the dock's own menu is the title strip's context menu (right button, or the menu key /
   // Shift+F10 on a focused tab: the keyboard way to send, float, maximize or close a group)
   const items: MenuEntry[] = !menu || !docking ? [] : menu.dockOnly ? docking.items : (own.length ? own : [{ cmd: 'panel.none' }]);
@@ -151,9 +158,9 @@ function PanelFrame({ panels, active: chosen, onTab, onClose, host, onDragStart,
               {...drop(dock, { zone, group, index: i })}
               onPointerDown={(e) => { e.stopPropagation(); dock.beginDrag(e, { kind: 'panel', id }); }}
               onClick={() => { if (!dock.dragged()) onTab(id); }}
-              title={PANEL_META[id].title}
+              title={panelTitle(id)}
             >
-              <span className="dpanel-tab-name">{PANEL_META[id].title}</span>
+              <span className="dpanel-tab-name">{panelTitle(id)}</span>{id === 'ai' && <SidebarUnread/>}
               {b ? <em>{b}</em> : null}
             </button>
           );
@@ -170,6 +177,7 @@ function PanelFrame({ panels, active: chosen, onTab, onClose, host, onDragStart,
 }
 
 export function DockStrip({ dock, host, hide }: { dock: Dock; host: PanelHost; hide?: HiddenPanels }) {
+  const panelTitle = usePanelTitle();
   const { state, flyout, setFlyout } = dock;
   const groups = useRef<(HTMLDivElement | null)[]>([]);
   const [rect, setRect] = useState<DOMRect | null>(null);
@@ -209,11 +217,11 @@ export function DockStrip({ dock, host, hide }: { dock: Dock; host: PanelHost; h
                   className={`dock-icon${on ? ' on' : ''}`}
                   onPointerDown={(e) => dock.beginDrag(e, { kind: 'panel', id })}
                   onClick={() => { if (!dock.dragged()) setFlyout(on ? null : { group: gi, active: id }); }}
-                  title={PANEL_META[id].title}
+                  title={panelTitle(id)}
                   {...drop(dock, { zone: 'strip', group: gi, index: i })}
                 >
                   <Icon name={PANEL_META[id].icon} size={18} />
-                  <span>{PANEL_META[id].title}</span>
+                  <span>{panelTitle(id)}</span>{id === 'ai' && <SidebarUnread/>}
                   {b ? <em>{b}</em> : null}
                 </button>
               );
@@ -301,6 +309,7 @@ export function DockArea({ dock, host, hide, area, sidebar }: {
    *  folded it is only the activity bar. The class `folio-sidebar` stays the sidebar's (uix-c1's checks find the explorer by it). */
   sidebar?: boolean;
 }) {
+  const panelTitle = usePanelTitle();
   const { state } = dock;
   const box = useRef<HTMLElement | null>(null);
   // Shift+Tab hides the panels but the tools: the Folio sidebar holds the tools, so it stays
@@ -333,9 +342,9 @@ export function DockArea({ dock, host, hide, area, sidebar }: {
       <aside className={`dock-strip column-collapsed${area === 'column' ? '' : ` area-collapsed ${area}`}`} data-area={area} {...drop(dock, { zone: area, before: groups.length })}>
         <button className="dock-grip-button" onClick={() => collapse(false)} title={tr("패널 펼치기")}><Icon name={area === 'left' ? 'doubleRight' : 'doubleLeft'} size={12} /></button>
         {groups.map((g) => shownIn(g, hide).map((id) => (
-          <button key={id} data-panel={id} className="dock-icon" onClick={() => dock.apply({ op: 'openPanel', panel: id })} title={PANEL_META[id].title}>
+          <button key={id} data-panel={id} className="dock-icon" onClick={() => dock.apply({ op: 'openPanel', panel: id })} title={panelTitle(id)}>
             <Icon name={PANEL_META[id].icon} size={18} />
-            <span>{PANEL_META[id].title}</span>
+            <span>{panelTitle(id)}</span>{id === 'ai' && <SidebarUnread/>}
           </button>
         )))}
       </aside>
@@ -461,6 +470,7 @@ export function toggleSidebar(dock: Dock, hide?: HiddenPanels) {
  * on the bar joins the left area. Nothing moves (DESIGN.md § 6).
  */
 export function ActivityBar({ dock, hide }: { dock: Dock; hide?: HiddenPanels }) {
+  const panelTitle = usePanelTitle();
   const s = dock.state;
   const groups = zoneGroups(s, 'left') as PanelId[][];
   const ids = groups.flatMap((g) => shownIn(g, hide));
@@ -477,8 +487,8 @@ export function ActivityBar({ dock, hide }: { dock: Dock; hide?: HiddenPanels })
         return (
           <button key={id} data-panel={id} className={`activity-btn${on ? ' on' : ''}`} aria-pressed={on}
             onPointerDown={(e) => dock.beginDrag(e, { kind: 'panel', id })} onClick={() => press(id)}
-            title={id === 'explorer' ? tr('탐색기 (창 ▸ 프로젝트)') : PANEL_META[id].title} aria-label={PANEL_META[id].title}>
-            <Icon name={PANEL_META[id].icon} size={20} />
+            title={id === 'explorer' ? tr('탐색기 (창 ▸ 프로젝트)') : panelTitle(id)} aria-label={panelTitle(id)}>
+            <Icon name={PANEL_META[id].icon} size={20} />{id==='ai' && <SidebarUnread/>}
           </button>
         );
       })}
@@ -488,6 +498,7 @@ export function ActivityBar({ dock, hide }: { dock: Dock; hide?: HiddenPanels })
     </nav>
   );
 }
+
 
 const RESIZE = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'] as const;
 

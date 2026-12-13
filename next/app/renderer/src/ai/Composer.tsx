@@ -1,4 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
+import {ChatChip} from '../ui/ChatChip';
+import {ChatInput} from '../ui/ChatInput';
 import {tr} from '../i18n';
 import {ai,contextChip,useTurn,type Chip,type Fields,type Reference} from './runtime';
 
@@ -15,7 +17,7 @@ export function Composer({ask,consumed,path,sessionId,send,command,references,er
   const [value,setValue]=useState(''), [chips,setChips]=useState<Chip[]>([]), [options,setOptions]=useState<Reference[]>([]);
   useSampleDraft(path,value,setValue);
   const [busy,setBusy]=useState(false), [choice,setChoice]=useState(0);
-  const active=useTurn(), area=useRef<HTMLTextAreaElement>(null), composing=useRef(false);
+  const active=useTurn(), area=useRef<HTMLTextAreaElement>(null);
   const refSource=useRef(references);refSource.current=references;
   useEffect(()=>{if(draft){setValue(draft.text);setChips([]);area.current?.focus();}},[draft]);
   useEffect(()=>{
@@ -77,17 +79,13 @@ export function Composer({ask,consumed,path,sessionId,send,command,references,er
   }
   return <div className="ai-compose" data-session-id={sessionId}>
     <div className="ai-chips"><button type="button" disabled={!path} onClick={e=>{e.currentTarget.focus();pickRegion();}} title={tr('지면에서 Shift+Q로도 영역을 고를 수 있습니다.')}>{tr('영역 고르기')}</button>{chips.map((chip,i)=><span key={i} data-kind={String(chip.spec.kind)}>
-      <button type="button" title={chip.snapshot?.objects?.map(o=>o.name||o.id).join('\n')}
-        onMouseEnter={()=>point(chip)} onMouseLeave={()=>path&&markDocument(path,[])} onClick={()=>point(chip,true)}>{chip.thumbnail?.startsWith('data:image/png;base64,') && <img src={chip.thumbnail} alt=""/>}{chip.label}</button>
+      <ChatChip png={chip.thumbnail} title={chip.snapshot?.objects?.map(o=>o.name||o.id).join('\n')}
+        onMouseEnter={()=>point(chip)} onMouseLeave={()=>path&&markDocument(path,[])} onClick={()=>point(chip,true)}>{chip.label}</ChatChip>
       <button aria-label={tr('첨부 제거')} onClick={()=>setChips(cs=>cs.filter((_,k)=>k!==i))}>×</button></span>)}</div>
     {options.length>0 && <div role="listbox" className="ai-suggestions">{options.map((o,i)=><button key={i} role="option" aria-selected={choice===i} disabled={busy} onClick={()=>void pick(o)}>{o.label}</button>)}</div>}
-    <textarea ref={area} rows={3} placeholder={tr('질문하기 · @ 첨부 · / 명령')} value={value} onChange={e=>setValue(e.target.value)}
-      onCompositionStart={()=>{composing.current=true;}} onCompositionEnd={()=>{composing.current=false;}}
-      onKeyDown={e=>{
-        if(e.nativeEvent.isComposing || composing.current || e.keyCode===229)return;
-        if(options.length && ['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();setChoice(i=>(i+(e.key==='ArrowDown'?1:-1)+options.length)%options.length);return;}
-        if(e.key==='Enter' && !e.shiftKey){e.preventDefault();if(options[choice]&&!busy)void pick(options[choice]);else void submit();}
-      }}/>
+    <ChatInput area={area} rows={3} placeholder={tr('질문하기 · @ 첨부 · / 명령')} value={value} onChange={e=>setValue(e.target.value)}
+      choose={options.length ? delta=>setChoice(i=>(i+delta+options.length)%options.length) : undefined}
+      submit={()=>{if(options[choice]&&!busy)void pick(options[choice]);else void submit();}}/>
     <div className="ai-actions">{active ? <button onClick={()=>void ai('aiStop',active).catch(e=>error(String(e)))}>{tr('멈춤(Esc)')}</button> :
       <button className="ai-send" disabled={disabled||busy||!value.trim()} onClick={()=>void submit()}>{tr('보내기')}</button>}</div>
   </div>;

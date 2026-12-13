@@ -178,7 +178,10 @@ mod tests {
         assert!(def["lists"].is_null() && colour["options"].as_array().unwrap().iter().any(|o| o["value"] == "LIGHT_BLUE"));
         // every field is on a tab, every tab names the menu command that opens it
         let tabs = def["tabs"].as_array().unwrap();
-        assert_eq!(tabs.len(), 19);
+        assert_eq!(tabs.len(), 20);
+        assert!(tabs.iter().any(|tab|
+            tab["id"] == "namedLocations" && tab["command"] == "id.edit.preferences.namedLocations"
+        ));
         assert_eq!(tabs[0]["command"], "edit.preferences");
         assert_eq!(tabs.iter().filter(|t| t["document"] == true).count(), 5);
     }

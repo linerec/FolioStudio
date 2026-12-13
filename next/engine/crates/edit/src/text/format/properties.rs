@@ -94,7 +94,9 @@ pub(super) fn make_style(old: &Style, a: &Attrs) -> Style {
         &indent[..indent.len() - 1]
     ));
     let ix = Index::scan(&t).unwrap();
-    Style::read(&t, &ix, 0)
+    let mut style = Style::read(&t, &ix, 0);
+    style.path = old.path.clone();
+    style
 }
 pub(super) fn val<'a>(a: &'a Attrs, k: &str) -> &'a str {
     a.get(k).map(|v| v.value.as_str()).unwrap_or("")

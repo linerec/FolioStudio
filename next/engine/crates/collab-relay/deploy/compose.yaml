@@ -1,0 +1,43 @@
+name: folio-collab
+services:
+  relay:
+    build:
+      context: ../../../../..
+      dockerfile: next/engine/crates/collab-relay/deploy/Dockerfile
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - ./relay.json:/etc/folio/relay.json:ro
+      - ./tls:/etc/folio/tls:ro
+      - mailbox:/var/lib/folio
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--cacert", "/etc/folio/tls/relay.pem", "--max-time", "2", "https://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+    restart: "on-failure:3"
+    logging:
+      driver: "none"
+  caddy:
+    image: caddy:2-alpine
+    depends_on:
+      relay:
+        condition: service_healthy
+    ports:
+      - "443:443/tcp"
+    environment:
+      RELAY_DOMAIN: ${RELAY_DOMAIN:?Set RELAY_DOMAIN to the relay DNS name}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./tls/relay.pem:/etc/folio/relay.pem:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+    logging:
+      driver: "none"
+volumes:
+  mailbox:
+  caddy_data:
+  caddy_config:

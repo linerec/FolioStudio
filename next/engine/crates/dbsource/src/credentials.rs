@@ -126,62 +126,8 @@ pub fn load(name: &str) -> Result<Option<Secret>> { load_in(false, SERVICE, name
 
 pub fn remove(name: &str) -> Result<()> { remove_in(false, SERVICE, name) }
 
-/// One step of the self test.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Step {
-    /// `save`, `read` (the value read back is the one kept), `remove`, `gone` (nothing is found after removing).
-    pub step: &'static str,
-    pub ok: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error_kind: Option<Kind>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
-}
-
-/// The result of `self_test` (`dbCredentialStoreSelfTest`).
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SelfTest {
-    pub ok: bool,
-    pub store: StoreInfo,
-    pub steps: Vec<Step>,
-    pub ms: u64,
-}
-
-/// Keep a throwaway password under `SELF_TEST_SERVICE`, read it back, remove it and check it is gone: proves on this device (a Mac,
-/// a Linux desktop) that the credential store works, without touching any connection. The value is not a secret and is not returned.
-/// A failed step stops the test; the entry is removed in any case.
-pub fn self_test() -> SelfTest { self_test_on(memory().is_none() && !no_store()) }
-
-/// `os`: the real store even when this process tests with the memory one.
-fn self_test_on(os: bool) -> SelfTest {
-    let t = std::time::Instant::now();
-    let store = if os { platform_store() } else { store_info() };
-    let mut steps = Vec::new();
-    if store.available {
-        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-        let account = format!("selftest-{}-{nanos}", std::process::id());
-        let value = Secret::new(format!("folio self test 비밀 \"{nanos}\""));
-        let mut step = |step: &'static str, r: Result<bool>| -> bool {
-            let ok = matches!(r, Ok(true));
-            let (error_kind, error) = match r {
-                Ok(true) => (None, None),
-                Ok(false) => (Some(Kind::Credentials), Some(format!("the credential store gave a wrong answer at '{step}'"))),
-                Err(e) => (Some(e.kind), Some(e.message)),
-            };
-            steps.push(Step { step, ok, error_kind, error });
-            ok
-        };
-        let _ = step("save", save_in(os, SELF_TEST_SERVICE, &account, &value).map(|_| true))
-            && step("read", load_in(os, SELF_TEST_SERVICE, &account).map(|got| got.as_ref() == Some(&value)))
-            && step("remove", remove_in(os, SELF_TEST_SERVICE, &account).map(|_| true))
-            && step("gone", load_in(os, SELF_TEST_SERVICE, &account).map(|got| got.is_none()));
-        let _ = remove_in(os, SELF_TEST_SERVICE, &account);
-    }
-    let ok = store.available && steps.len() == 4 && steps.iter().all(|s| s.ok);
-    SelfTest { ok, store, steps, ms: t.elapsed().as_millis() as u64 }
-}
+mod self_test;
+pub use self_test::{SelfTest, Step, self_test};
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 // The session passwords: a connection the user unlocked for this run of the engine (`dbUnlockConnection`). They live in this process's

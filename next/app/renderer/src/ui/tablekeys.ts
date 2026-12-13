@@ -1,19 +1,6 @@
 import { commandFor, type Commands, type Command } from './commands';
-import type { TableActions, TableSelection } from './textedit';
+import type { CellMove, TableActions, TableSelection } from './table-selection';
 import { tableLines } from '../engine';
-
-export type CellMove = { axis: 0 | 1; direction: -1 | 1; edge?: boolean; extend?: boolean };
-
-/** The active end crosses the entire merged cell. The engine expands the resulting selection. */
-export function movedCell(sel: TableSelection, move: CellMove): [number, number] {
-  const end: [number, number] = [...sel.end];
-  const cell = sel.info.cells.find(c => c.cell.every((n, i) => n <= end[i] && end[i] < n + c.span[i]));
-  const axis = move.axis, last = (axis === 0 ? sel.info.columns : sel.info.rows).length - 1;
-  end[axis] = move.edge ? (move.direction < 0 ? 0 : last)
-    : cell ? cell.cell[axis] + (move.direction < 0 ? -1 : cell.span[axis]) : end[axis] + move.direction;
-  end[axis] = Math.max(0, Math.min(last, end[axis]));
-  return end;
-}
 
 const moves: Record<string, CellMove> = {};
 for (const [name, axis, direction] of [['Left', 0, -1], ['Right', 0, 1], ['Up', 1, -1], ['Down', 1, 1]] as const) {

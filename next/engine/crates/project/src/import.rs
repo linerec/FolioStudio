@@ -60,6 +60,7 @@ pub struct Prepared<'a> {
     /// Links resolved from the source's folder and the search folders.
     pub links: &'a LinkReport,
     /// Resolves any other `file:` URI the same way (XMP history, data merge source).
+    pub allow_named_locations: bool,
     pub resolve_uri: &'a (dyn Fn(&str) -> LinkStatus + Sync),
 }
 
@@ -185,8 +186,27 @@ pub fn label_value(id: &str, refs: &[(&str, Option<&Reference>)]) -> String {
     v.insert("id".into(), json!(id));
     for (k, r) in refs {
         if let Some(r) = r {
-            v.insert((*k).into(), json!({"ref": r.id, "path": r.path, "sha256": r.sha256}));
+            v.insert((*k).into(), json!({"ref": r.id, "path": crate::named_locations::recorded_path(r), "sha256": r.sha256}));
         }
     }
     Value::Object(v).to_string()
+}
+/// Re-check a packaged font before sharing the whole file with another editor.
+/// Every face in a collection travels, including faces unused in this document.
+pub fn shareable_font(path: &std::path::Path) -> bool {
+    use std::io::Read;
+    let mut header = [0; 12];
+    if std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut header)).is_err() {
+        return false;
+    }
+    let count = if &header[..4] == b"ttcf" {
+        u32::from_be_bytes(header[8..12].try_into().unwrap())
+    } else {
+        1
+    };
+    if !(1..=4096).contains(&count) {
+        return false;
+    }
+    let faces: Vec<_> = (0..count).map(|index| (index, false)).collect();
+    folio_package::fonts::decide(path, folio_text::FontSource::Extra, &faces, true).is_ok()
 }

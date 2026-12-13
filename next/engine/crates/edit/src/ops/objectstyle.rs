@@ -188,7 +188,7 @@ fn materialize_style(w: &mut Work<'_>, ids: &[String], replacement: &str, remove
             let at = ix.named(&t, i, "TextFramePreference").first().copied().or_else(|| ix.named(&t, i, "TextWrapPreference").first().copied()).or_else(|| ix.children(i).last().copied());
             if let Some(at) = at {
                 let indent = indent_before(&t, ix.nodes[at].start).to_owned();
-                let start = t[..ix.nodes[at].start].rfind(char::from(10)).map_or(ix.nodes[at].start, |p| p + 1);
+                let start = line_start(&t, ix.nodes[at].start);
                 edits.push((start..start, [format!("{indent}<TransparencySetting>"), format!("{indent}	<BlendingSetting Opacity=\"{}\" />", escape(&opacity)), format!("{indent}</TransparencySetting>"), String::new()].join("
 ")));
             }
@@ -243,7 +243,7 @@ fn gradient_reset(w: &Work<'_>, ix: &Index, t: &str, i: usize, new: &str, throug
     }
     let Some(path) = own_path(ix, t, i) else { return Vec::new() };
     let shapes: Vec<(Vec<PathPoint>, bool)> = path.subpaths.iter().map(|(_, q, c)| (q.clone(), *c)).collect();
-    let Some([x0, _, x1, y1]) = geom::path_bounds(&shapes) else { return Vec::new() };
+    let Some(bounds) = geom::path_bounds(&shapes) else { return Vec::new() };
     let unstroked = stroke_attr(w, ix, t, i, "StrokeColor").is_none_or(|c| c == "Swatch/None");
     let weight = if through_group { from_style_named(w, new, "StrokeWeight") }
         else if unstroked { Some(if from_style_named(w, new, "StrokeColor").is_none_or(|c| c == "Swatch/None") { "0" } else { "1" }.to_owned()) }
@@ -254,8 +254,7 @@ fn gradient_reset(w: &Work<'_>, ix: &Index, t: &str, i: usize, new: &str, throug
         Some("OutsideAlignment") => weight,
         _ => weight / 2.0,
     };
-    let start = geom::pair((x0 - out, y1 + out));
-    let length = geom::num(x1 - x0 + 2.0 * out);
+    let (start, length) = gradients::default_line(bounds, out, false);
     ["GradientFillStart", "GradientStrokeStart"].iter().map(|n| attr_edit(ix, t, i, n, &start))
         .chain(["GradientFillLength", "GradientStrokeLength"].iter().map(|n| attr_edit(ix, t, i, n, &length))).collect()
 }
@@ -314,7 +313,7 @@ fn frame_settings(w: &Work<'_>, ix: &Index, t: &str, i: usize, old: &str, new: &
         }
     }
     if !block.is_empty() {
-        let at = t[n.end..].find('\n').map_or(n.end, |k| n.end + k + 1);
+        let at = line_after(t, n.end);
         edits.push((at..at, block));
     }
     edits

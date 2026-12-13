@@ -80,16 +80,12 @@ pub(super) fn json(f: &Facts<'_>, names: &HashMap<usize, String>) -> Value {
     let plan = f.plan;
     let files = file_report(f, names);
     let rows_with = |include: fn(&LinkRow) -> bool| grouped_rows(&plan.link_rows, names, include);
-    let count = |status: &str| plan.link_rows.iter().filter(|r| r.status == status).count();
+    let mut summary = plan.link_counts();
+    summary["copied"] = files.copied.into();
+    summary["failed"] = f.failures.iter().filter(|failure| failure.dest.starts_with(LINKS_DIR)).count().into();
+    summary["collected"] = f.opts.links.into();
     json!({
-        "summary": {
-            "placed": plan.link_rows.len(), "files": plan.links.len(), "copied": files.copied,
-            "found": count("found"), "modified": count("modified"), "missing": count("missing"),
-            "ambiguous": count("ambiguous"), "embedded": count("embedded"), "renamed": files.renamed.len(),
-            "sameContent": plan.links.iter().map(|l| l.same_as.len()).sum::<usize>(),
-            "failed": f.failures.iter().filter(|failure| failure.dest.starts_with(LINKS_DIR)).count(),
-            "bytes": plan.links.iter().map(|l| l.copy.bytes).sum::<u64>(), "collected": f.opts.links
-        },
+        "summary": summary,
         "missing": rows_with(|r| r.status == "missing"),
         "ambiguous": rows_with(|r| r.status == "ambiguous"),
         "modified": rows_with(|r| r.status == "modified"),

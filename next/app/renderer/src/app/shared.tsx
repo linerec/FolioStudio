@@ -16,9 +16,13 @@ import { ALL_TOOLS } from '../ui/tools';
 export function contextItems(kind: string): MenuEntry[] {
   const fromInDesign = (CONTEXT_MENUS as Record<string, MenuEntry[] | undefined>)[kind];
   const ask:MenuEntry[]=[{sep:true},{cmd:'ai.askSelection'}];
+  const team:MenuEntry[]=document.querySelector('.team-compose')?[{cmd:'collab.addReference'}]:[];
+  ask.push(...team,{cmd:'history.show.object'});
+  if(kind==='pagesPages')return [...(fromInDesign||[]),{sep:true},{cmd:'history.show.page'}];
+  if(kind==='layoutNone' && fromInDesign?.length)return [...fromInDesign,...team];
   if (fromInDesign?.length) return ['layoutObject','layoutGraphic','text'].includes(kind) ? [...fromInDesign,...ask] : fromInDesign;
   const zoom: MenuEntry[] = [{ cmd: 'view.zoomIn' }, { cmd: 'view.zoomOut' }, { cmd: 'view.fitPage' }, { cmd: 'view.fitSpread' }];
-  if (kind === 'layoutNone') return [{ cmd: 'edit.paste' }, { cmd: 'edit.pasteInPlace' }, { sep: true }, ...zoom, { sep: true }, { cmd: 'view.rulers' }, { cmd: 'view.guides' }, { cmd: 'view.frameEdges' }];
+  if (kind === 'layoutNone') return [{ cmd: 'edit.paste' }, { cmd: 'edit.pasteInPlace' }, { sep: true }, ...zoom, { sep: true }, { cmd: 'view.rulers' }, { cmd: 'view.guides' }, { cmd: 'view.frameEdges' }, ...team];
   return [
     { cmd: 'edit.cut' }, { cmd: 'edit.copy' }, { cmd: 'edit.paste' }, { sep: true },
     ...zoom, { sep: true },

@@ -1,3 +1,4 @@
+import { JoinButton } from './features/collab/Overview';
 import { SampleCards } from './ui/SampleCards';
 import { t as tr } from './i18n';
 import { hasTranslation, useLanguage } from './i18n';
@@ -43,7 +44,7 @@ export type ProjectTree = {
 
 export type LockState =
   | { readOnly: false; replacedStale?: { user: string; machine: string; time: string } | null }
-  | { readOnly: true; user: string; machine: string; time: string; ageSecs: number | null; sameMachine: boolean; pid: number };
+  | { readOnly: true; reason?: 'held' | 'unavailable'; user: string; machine: string; time: string; ageSecs: number | null; sameMachine: boolean; pid: number };
 
 /** The `folio` part of an opened document's summary. */
 export type FolioSummary = {
@@ -64,7 +65,7 @@ export type ImportPlan = {
   assets: string;
   links: {
     placements: number; files: number; inside: { count: number; bytes: number }; outside: { count: number; bytes: number };
-    missing: number; ambiguous: number; embedded: number; modified: number; modifiedNames: string[]; missingNames: string[]; ambiguousRows: { name: string; candidates: number }[];
+    missing: number; ambiguous: number; embedded: number; modified: number; modifiedNames: string[]; reconnected?: number; missingNames: string[]; ambiguousRows: { name: string; candidates: number }[];
   };
   previews: { count: number; bytes: number };
   embedded: { files: number; bytes: number; graphics: number };
@@ -82,6 +83,14 @@ export type ImportPlan = {
 };
 
 export type ImportResult = { document: string; path: string; id: string; folioBytes: number; references: number; filesWritten: number; bytesWritten: number; deduplicated: number; timings: Record<string, unknown> };
+
+export type DiskChange = { diskHash: string | null; expectedHash: string | null; diskBytes: number | null; suggestedPath: string; externalVersion?: string };
+
+export class SaveError extends Error {
+  constructor(message: string, readonly code: string | null, readonly change?: DiskChange, readonly lock?: LockState) { super(message); }
+}
+
+export const documentDiskState = () => call<DiskChange | null>({ cmd: 'documentDiskState', light: true }, 'change');
 
 export class EngineError extends Error {
   constructor(message: string, readonly code: string | null) {
@@ -120,16 +129,20 @@ export const openDocumentPreset = (replacing = '') => window.folio.request({ cmd
 /** Removes a document preset from the user's settings (the menu follows the settings event). */
 export const deleteDocumentPreset = (name: string) => window.folio.request({ cmd: 'documentPresets', action: 'delete', name });
 export const importCancel = () => window.folio.request({ cmd: 'importCancel' });
-export const saveDocument = () => window.folio.request({ cmd: 'save' }).then(({ header }) => {
-  if (!header.ok) throw new EngineError(header.error ?? 'save failed', header.code ?? null);
-  return header as unknown as { path: string; bytes: number; ms: number; healed: number };
+export const saveDocument = (expectedHash?: string | null) => window.folio.request({ cmd: 'save', expectedHash }).then(({ header }) => {
+  if (!header.ok) throw new SaveError(header.error ?? 'save failed', header.code ?? null, header as unknown as DiskChange, header.lock as LockState | undefined);
+  return header as unknown as { path: string; bytes: number; ms: number; healed: number; current: boolean };
 });
 /** File ▸ Save a Copy: the document as it is now to another .folio in the project (a new id). */
-export const saveDocumentCopy = (path: string) => window.folio.request({ cmd: 'saveCopy', path }).then(({ header }) => {
-  if (!header.ok) throw new EngineError(header.error ?? 'save copy failed', header.code ?? null);
-  return header as unknown as { path: string; bytes: number; ms: number };
+export const saveDocumentCopy = (path: string, expectedHash?: string | null) => window.folio.request({ cmd: 'saveCopy', path, expectedHash }).then(({ header }) => {
+  if (!header.ok) throw new SaveError(header.error ?? 'save copy failed', header.code ?? null, header as unknown as DiskChange);
+  return header as unknown as { path: string; bytes: number; ms: number; current: boolean };
 });
-export const takeOverLock = () => call<LockState>({ cmd: 'lockOverride' }, 'lock');
+export const takeOverLock = async () => {
+  const { header } = await window.folio.request({ cmd: 'lockOverride' });
+  if (!header.ok) throw new EngineError(header.error ?? 'lockOverride failed', header.code ?? null);
+  return { lock: header.lock as LockState, editable: header.editable === true };
+};
 type IdmlExportReport = {
   bytes: number;
   differences: { what: string; count: number; effect: string }[];
@@ -146,6 +159,9 @@ declare global {
       remember(p: RecentProject): Promise<RecentProject[]>;
       /** A file dialog for .folio / .indd / .indt / .idml. */
       openAny(): Promise<string | null>;
+      chooseAssetLocation(message: string, detail: string, buttons: string[]): Promise<number>;
+      assetThumbnail(root: string, rel: string): Promise<string | null>;
+      trashAsset(root: string, rel: string): Promise<boolean>;
       saveIdml(defaultName: string): Promise<string | null>;
       /** A save dialog for a .folio (File ▸ Save As / Save a Copy); `defaultPath` beside the document. */
       saveFolio(defaultPath: string): Promise<string | null>;
@@ -207,6 +223,7 @@ export function StartScreen({
           <button className="primary" onClick={onNewProject}><Icon name="plus" size={16} />{tr('새 프로젝트…')}</button>
           <button onClick={onOpenProject}><Icon name="folder" size={16} />{tr('프로젝트 열기…')}</button>
           <button onClick={() => onImport()}><Icon name="file" size={16} />{tr('InDesign 문서 가져오기…')}</button>
+          <JoinButton/>
           <SampleCards />
         </nav>
         <div className="start-lists">
@@ -484,7 +501,7 @@ function PlanView({ plan: p, onUseSuggestion }: { plan: ImportPlan; onUseSuggest
       <div className="plan-grid">
         <span>{tr('링크')}</span>
         <span>
-          {tr('배치 ')}{l.placements}{tr('개, 파일 ')}{l.files}{tr('개 — 프로젝트 안 ')}<b>{l.inside.count}</b>({size(l.inside.bytes)}{tr(', 그대로), 밖 ')}<b>{l.outside.count}</b>({size(l.outside.bytes)}{tr(', 복사)')}{l.missing > 0 && <>, <b className="warn">{tr('없음 {0}', {0: l.missing})}</b>{tr('(미리보기 보존)')}</>}
+          {(l.reconnected ?? 0) > 0 && <>{tr('다시 이은 참조 {0}개', {0: l.reconnected!})} · </>}{tr('배치 ')}{l.placements}{tr('개, 파일 ')}{l.files}{tr('개 — 프로젝트 안 ')}<b>{l.inside.count}</b>({size(l.inside.bytes)}{tr(', 그대로), 밖 ')}<b>{l.outside.count}</b>({size(l.outside.bytes)}{tr(', 복사)')}{l.missing > 0 && <>, <b className="warn">{tr('없음 {0}', {0: l.missing})}</b>{tr('(미리보기 보존)')}</>}
           {l.ambiguous > 0 && <>, <b className="warn">{tr('후보 여럿 {0}', {0: l.ambiguous})}</b>{tr('(고르지 않음)')}</>}
           {l.embedded > 0 && <>{tr(', 문서에 포함 {0}', {0: l.embedded})}</>}
           {l.modified > 0 && <>, <b className="warn">{tr('크기가 다른 파일 {0}', {0: l.modified})}</b>{tr('(배치한 것과 다름: 수정됨으로 표시)')}</>}
@@ -614,12 +631,24 @@ export function ProjectExplorer({
 // read-only banner and title
 
 export function LockBanner({ lock, onOverride }: { lock: LockState; onOverride: () => void }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!lock.readOnly) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 60000);
+    return () => clearInterval(timer);
+  }, [lock]);
   if (!lock.readOnly) return null;
+  if (lock.reason === 'unavailable') return <div className="lock-banner" role="status">
+    <b>{tr('읽기 전용')}</b><span>{tr('문서 잠금을 확보할 수 없습니다. 프로젝트 폴더의 연결과 쓰기 권한을 확인하세요.')}</span>
+  </div>;
+  const since = Date.parse(lock.time);
+  const elapsed = Number.isFinite(since) ? Math.max(0, Math.floor((now - since) / 1000)) : lock.ageSecs;
   const who = lock.user ? `${lock.user} (${lock.machine})` : lock.machine || tr('다른 사용자');
   return (
     <div className="lock-banner">
       <b>{tr('읽기 전용')}</b>
-      <span>{tr('{0}이(가) 이 문서를 열고 있습니다{1}. 저장할 수 없습니다.{2}', {0: who, 1: lock.time ? tr(' — {0} 열림', {0: age(lock.ageSecs)}) : '', 2: lock.sameMachine && tr(' (같은 컴퓨터)')})}</span>
+      <span>{tr('{0}이(가) 이 문서를 열고 있습니다{1}. 저장할 수 없습니다.{2}', {0: who, 1: lock.time ? tr(' — {0} 열림', {0: age(elapsed) + ' (' + new Date(since).toLocaleString() + ')'}) : '', 2: lock.sameMachine ? tr(' (같은 컴퓨터)') : ''})}</span>
       <button onClick={onOverride} title={tr('상대가 이미 닫았다고 확실할 때만 쓰세요. 두 사람이 동시에 저장하면 한쪽 변경이 사라집니다.')}>{tr('잠금 가져오기…')}</button>
     </div>
   );

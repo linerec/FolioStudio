@@ -18,13 +18,18 @@ pub(super) struct ColorSpaceInput<'a> {
     pub(super) level: u32,
 }
 
+pub(super) struct ImageProfile {
+    pub(super) reference: Ref,
+    pub(super) first_image: usize,
+}
+
 pub(super) struct WrittenColorSpaces {
     pub(super) gray_black: Option<usize>,
     pub(super) extra_ink_state: Option<usize>,
     pub(super) flat_cs: Vec<Vec<Option<usize>>>,
     pub(super) cs_refs: Vec<Ref>,
     pub(super) rgb_cs_ref: Option<Ref>,
-    pub(super) image_profile_refs: HashMap<u64, Ref>,
+    pub(super) image_profile_refs: HashMap<u64, ImageProfile>,
 }
 
 pub(super) fn write_color_spaces(
@@ -89,10 +94,13 @@ pub(super) fn write_color_spaces(
     }
     let rgb_profile_ref = rgb_needed.then(|| refs.next());
     let mut cs_refs: Vec<Ref> = Vec::new();
-    let mut image_profile_refs: HashMap<u64, Ref> = HashMap::new();
-    for e in encoded.iter().flatten() {
-        if let images::ImgSpace::Rgb(Some(p)) = &e.space {
-            image_profile_refs.entry(colors::fnv(p)).or_insert_with(|| refs.next());
+    let mut image_profile_refs = HashMap::new();
+    for (first_image, image) in encoded.iter().enumerate() {
+        if let Ok(images::Encoded { space: images::ImgSpace::Rgb(Some(profile)), .. }) = image {
+            image_profile_refs.entry(colors::fnv(profile)).or_insert_with(|| ImageProfile {
+                reference: refs.next(),
+                first_image,
+            });
         }
     }
     for _ in &reg.res.spaces.defs {
@@ -152,11 +160,15 @@ pub(super) fn write_color_spaces(
         }
     }
     if let (Some(r), Some(p)) = (rgb_profile_ref, rgb_profile) {
-        let data = images::flate(p, level);
-        let mut st = pdf.icc_profile(r, &data);
-        st.n(3);
-        st.filter(Filter::FlateDecode);
+        write_icc_profile(pdf, r, p, 3, level);
     }
 
     Ok(WrittenColorSpaces { gray_black, extra_ink_state, flat_cs, cs_refs, rgb_cs_ref, image_profile_refs })
+}
+
+pub(super) fn write_icc_profile(pdf: &mut Pdf, reference: Ref, profile: &[u8], channels: i32, level: u32) {
+    let data = images::flate(profile, level);
+    let mut stream = pdf.icc_profile(reference, &data);
+    stream.n(channels);
+    stream.filter(Filter::FlateDecode);
 }

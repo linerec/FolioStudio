@@ -116,8 +116,7 @@ fn document_access_errors_preserve_query_validation_order() {
 }
 
 #[test]
-#[should_panic(expected = "shared state must remain unpoisoned after each operation")]
-fn registered_query_panics_if_an_edit_panicked_while_locked() {
+fn registered_query_recovers_a_poisoned_read_lock() {
     let (session, profiles) = open_document(true);
     let edit = session.edit.as_ref().unwrap().clone();
     let worker = std::thread::spawn(move || {
@@ -125,5 +124,36 @@ fn registered_query_panics_if_an_edit_panicked_while_locked() {
         panic!("interrupted edit");
     });
     assert!(worker.join().is_err());
-    dispatch(&json!({"cmd": "captionSetup"}), Some(&session), &profiles);
+    assert_eq!(dispatch(&json!({"cmd": "captionSetup"}), Some(&session), &profiles).unwrap()["ok"], true);
+}
+
+#[test]
+fn interrupted_edit_restores_the_document_and_accepts_the_next_edit() {
+    let (session, profiles) = open_document(true);
+    let shared = session.edit.as_ref().unwrap();
+    let caption = json!({"op":"setCaptionSetup", "props":{"position":"above","offset":5}});
+    let query = || dispatch(&json!({"cmd":"captionSetup"}), Some(&session), &profiles).unwrap();
+    let before = query();
+    {
+        let mut state = crate::edit::lock_for_change(shared).unwrap();
+        let parts = state.editor.parts().clone();
+        let version = state.editor.version();
+        let command = serde_json::from_value(caption.clone()).unwrap();
+        let mut changed = false;
+        let error = crate::edit::protect_edit(&mut state, |state| {
+            state.editor.apply("caption", &[command]).unwrap();
+            changed = state.editor.parts() != &parts;
+            panic!("interrupted after changing the document");
+        }).unwrap_err();
+        assert!(changed);
+        assert_eq!(error["code"], "editPanicked");
+        assert_eq!(state.editor.version(), version);
+        assert_eq!(state.editor.parts(), &parts);
+        assert!(state.editor.undo().is_none());
+    }
+    assert_eq!(query(), before);
+    let req = json!({"cmd":"edit","commands":[caption]});
+    let (next, reply) = crate::edit::run(&req, &session).unwrap();
+    assert_eq!(reply["ok"], true);
+    assert_ne!(dispatch(&json!({"cmd":"captionSetup"}), next.as_ref(), &profiles).unwrap(), before);
 }

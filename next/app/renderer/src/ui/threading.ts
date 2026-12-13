@@ -5,6 +5,7 @@ import { t as tr } from '../i18n';
 import { useCallback, useEffect, useState } from 'react';
 import type { EditCommand, EditResult } from '../engine';
 import type { ItemInfo, PageItems } from '../inspect';
+import { keptFrame } from '../features/collab/kept';
 
 export type Port = 'in' | 'out';
 export type Loaded = { from: string; port: Port };
@@ -24,11 +25,12 @@ export function useThreading(document: string | undefined, editable: boolean,
     return () => window.removeEventListener('keydown', key, true);
   }, [loaded, cancel]);
 
-  const load = useCallback((from: string, port: Port) => { if (editable) setLoaded({ from, port }); }, [editable]);
+  // A frame of a thread kept with the host's text (collab 16-23) keeps its links.
+  const load = useCallback((from: string, port: Port) => { if (editable && !keptFrame(from)) setLoaded({ from, port }); }, [editable]);
 
   /** Threads the loaded frame to `target` (an existing text frame). */
   const toFrame = useCallback(async (target: string) => {
-    if (!loaded || target === loaded.from) return null;
+    if (!loaded || target === loaded.from || keptFrame(target)) return null;
     const [id, next] = loaded.port === 'out' ? [loaded.from, target] : [target, loaded.from];
     setLoaded(null);
     return edit(tr('텍스트 프레임 잇기'), [{ op: 'threadText', id, next }]);
@@ -46,7 +48,7 @@ export function useThreading(document: string | undefined, editable: boolean,
   /** Breaks the thread at a port of `item`. */
   const unthread = useCallback(async (item: ItemInfo, port: Port) => {
     const id = port === 'out' ? item.id : item.text?.previous;
-    if (!editable || !id || (port === 'out' && !item.text?.next)) return null;
+    if (!editable || !id || keptFrame(item.id) || (port === 'out' && !item.text?.next)) return null;
     return edit(tr('텍스트 프레임 잇기 끊기'), [{ op: 'threadText', id, next: null }]);
   }, [editable, edit]);
 

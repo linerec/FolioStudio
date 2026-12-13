@@ -71,6 +71,23 @@ pub fn workers() -> usize {
     ACTIVE.plan.render_workers
 }
 
+pub fn reuse_save_handle() -> bool {
+    ACTIVE.plan.save_reuse_handle
+}
+
+pub fn asset_verification(verify: bool) -> folio_project::assets::Verification {
+    use folio_project::assets::Verification;
+    if verify && ACTIVE.plan.asset_hash_workers > 1 {
+        Verification::ParallelLocal(ACTIVE.plan.asset_hash_workers)
+    } else if verify && ACTIVE.plan.reuse_asset_directory {
+        Verification::ReuseBufferAndDirectory
+    } else if verify && ACTIVE.plan.reuse_asset_hash_buffer {
+        Verification::ReuseBuffer
+    } else {
+        verify.into()
+    }
+}
+
 pub fn preview_image_allowance() -> Option<u64> {
     ACTIVE.plan.budget_mb.map(|mb| mb * 1024 * 1024 / workers() as u64)
 }

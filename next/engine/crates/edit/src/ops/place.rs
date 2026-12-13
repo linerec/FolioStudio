@@ -505,14 +505,14 @@ pub(super) fn run(
         .and_then(|&f| ix.attr(&t, f, "FittingOnEmptyFrame"))
         .unwrap_or("None")
         .to_owned();
-    let graphic = w.new_id();
+    let graphic = w.new_id()?;
     // a relink keeps the link's own id (oracle: relink-png: the Link element changes, a placement over the graphic makes a new one)
     let link = match old.as_ref().filter(|_| relink) {
         Some(c) => {
             let l = ix.named(&t, c.graphic, "Link").first().and_then(|&l| ix.attr(&t, l, "Self")).map(str::to_owned);
             l.ok_or_else(|| EditError::new("invalid", "the graphic has no link"))?
         }
-        None => w.new_id(),
+        None => w.new_id()?,
     };
     let xml = if source.pdf.is_some() { pdf::element(source, &graphic, &link, m) } else { image_element(source, &graphic, &link, m, None) };
     let mut changes = vec![attr_edit(&ix, &t, i, "ContentType", "GraphicType")];

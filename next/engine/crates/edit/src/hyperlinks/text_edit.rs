@@ -1,5 +1,4 @@
-//! Keep hyperlink markers when editing the surrounding text. Computed cross-reference
-//! text and edits crossing source boundaries are intentionally refused.
+//! Move zero-width anchors and protect computed cross-reference text during edits.
 use super::*;
 
 pub(crate) fn edit(w: &mut Work<'_>, owner: &str, start: usize, end: usize, inserted: Option<&str>) -> Result<bool,EditError> {
@@ -7,18 +6,18 @@ pub(crate) fn edit(w: &mut Work<'_>, owner: &str, start: usize, end: usize, inse
     if folio_idml::footnotes::address(owner).is_some(){return Ok(false);}
     let story=crate::text::story_of(w,owner)?;
     if folio_idml::footnotes::address(&story).is_some(){return Ok(false);}
-    let (part,_,_)=w.find(&story)?;
+    let (part,index,_)=w.find(&story)?;
     let text=w.text(&part)?;
     if !(text.contains("<Hyperlink")||text.contains("<CrossReferenceSource")){return Ok(false);}
     let length=folio_idml::editorial::contents(text,&story).map_err(|e|EditError::new("xml",e))?.chars().count();
     if start>end||end>length{return Err(invalid("edit outside story"));}
     let d=data(w)?;
-    let sources=d.sources.iter().filter(|s|s.story==story).collect::<Vec<_>>();
+    let sources=d.sources.iter().filter(|s|s.story==story && index.by_self(text,&s.id).is_some_and(|i|index.local(text,i)=="CrossReferenceSource")).collect::<Vec<_>>();
     let anchors=d.destinations.iter().filter(|s|s.story==story).collect::<Vec<_>>();
     if sources.is_empty()&&anchors.is_empty(){return Ok(false);}
     for s in &sources {
         if (start< s.end&&end>s.start)||(start==end&&start>=s.start&&start<=s.end){
-            return Err(EditError::new("unsupported","editing hyperlink source text is not supported yet"));
+            return Err(EditError::new("unsupported","상호 참조의 글은 자동으로 만들어져 직접 편집할 수 없습니다."));
         }
     }
     let (part,ix,_)=w.find(&story)?;let t=w.text(&part)?;
@@ -36,8 +35,24 @@ pub(crate) fn edit(w: &mut Work<'_>, owner: &str, start: usize, end: usize, inse
         splices.push((n.start..n.end,String::new()));
     }
     w.splice(&part,splices)?;
-    match inserted {Some(text)=>crate::text::insert(w,&story,start,text)?,None=>crate::text::delete(w,&story,start,end)?}
+    match inserted {
+        Some(text) if start < end => crate::text::replace_keeping_format(w,&story,start,end,text)?,
+        Some(text) => crate::text::insert(w,&story,start,text)?,
+        None => crate::text::delete(w,&story,start,end)?,
+    }
     restore.sort_by_key(|entry| std::cmp::Reverse(entry.0));
     for (start,end,open,close) in restore {nodes::wrap(w,&story,start,end,&open,&close,None)?;}
     Ok(true)
+}
+
+pub(crate) fn remove_links(w: &mut Work<'_>, sources: &std::collections::BTreeSet<&str>) -> Result<(), EditError> {
+    let part = "designmap.xml";
+    if !w.ed.parts().contains_key(part) { return Ok(()); }
+    let ix = w.index(part)?;
+    let xml = w.text(part)?;
+    let ranges = ix.nodes.iter().enumerate().filter(|(i,_)| ix.local(xml,*i) == "Hyperlink" &&
+        ix.value(xml,*i,"Source").is_some_and(|id| sources.contains(id.as_str())))
+        .map(|(_,n)| (n.start..n.end, String::new())).collect::<Vec<_>>();
+    if !ranges.is_empty() { w.splice(part,ranges)?; }
+    Ok(())
 }

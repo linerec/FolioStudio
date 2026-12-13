@@ -14,7 +14,7 @@ pub(crate) fn import(w: &mut Work<'_>, parts: &BTreeMap<String,String>) -> Resul
         while names.contains(&name) {name=format!("{original} {suffix}");suffix+=1;}
         names.insert(name.clone());
         let mut xml=fragment(source,&ix,i);
-        let id=w.new_id();
+        let id=w.new_id()?;
         attribute(&mut xml,"Self",&id)?;
         attribute(&mut xml,"Name",&name)?;
         // Included paragraph styles are referenced by name rather than object ID.

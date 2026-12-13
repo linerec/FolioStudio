@@ -1,7 +1,8 @@
 // Native menu/dialog strings. UI locale is an app preference, never a document property.
 const ko = {
+  trashAsset: '이 파일을 휴지통으로 옮길까요?', trash: '휴지통으로', cancelTrash: '취소',
   userSettings: 'Folio 사용자 설정', importSettings: '사용자 설정 가져오기', exportSettings: '사용자 설정 내보내기', invalidSettings: '올바른 Folio 사용자 설정 파일이 아닙니다',
-  settings: '설정', aiSettings: 'AI…', aiPanel: 'AI',
+  settings: '설정', namedLocations: '이름 붙인 위치…', aiSettings: 'AI…', aiPanel: 'AI',
   about: 'Folio Studio 정보', services: '서비스', hide: 'Folio Studio 가리기',
   hideOthers: '기타 가리기', unhide: '모두 표시', quit: 'Folio Studio 종료',
   window: '창', minimize: '최소화', zoom: '확대/축소', front: '모두 앞으로 가져오기',
@@ -18,8 +19,9 @@ const ko = {
   engineExitCode: '종료 코드: {status}', engineExitSignal: '종료 신호: {status}',
 };
 const en = {
+  trashAsset: 'Move this file to the Trash?', trash: 'Move to Trash', cancelTrash: 'Cancel',
   userSettings: 'Folio User Settings', importSettings: 'Import User Settings', exportSettings: 'Export User Settings', invalidSettings: 'Not a valid Folio user settings file',
-  settings: 'Settings', aiSettings: 'AI…', aiPanel: 'AI',
+  settings: 'Settings', namedLocations: 'Named Locations…', aiSettings: 'AI…', aiPanel: 'AI',
   about: 'About Folio Studio', services: 'Services', hide: 'Hide Folio Studio',
   hideOthers: 'Hide Others', unhide: 'Show All', quit: 'Quit Folio Studio',
   window: 'Window', minimize: 'Minimize', zoom: 'Zoom', front: 'Bring All to Front',

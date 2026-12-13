@@ -6,12 +6,7 @@ pub(crate) use document::document_fields;
 
 use std::sync::MutexGuard;
 
-use crate::edit::{EditState, Shared};
-
-// A panic while holding the editor lock also fails subsequent registered queries.
-fn lock_edit(edit: &Shared) -> MutexGuard<'_, EditState> {
-    edit.lock().expect("shared state must remain unpoisoned after each operation")
-}
+use crate::edit::{EditState, lock_for_read as lock_edit};
 
 fn required_edit(session: Option<&crate::Session>) -> Result<MutexGuard<'_, EditState>, &'static str> {
     let edit = session.and_then(|s| s.edit.as_ref()).ok_or("no document open")?;
@@ -29,6 +24,7 @@ const QUERIES: &[(&str, Query)] = &[
     ("cancelDialog", |r,s,_|crate::dialog_state::run(r,s)),
     ("dialogPreview", |r,s,_|crate::dialog_state::run(r,s)),
 
+    ("collabDragLimits", |r,s,_| crate::edit::drag_scope::query(s.ok_or("no document open")?, &*required_edit(s)?, r)),
     ("recentFiles", |r,_,_|crate::recent_files::run(r)),
     ("setRecentFiles", |r,_,_|crate::recent_files::run(r)),
     ("rememberRecent", |r,_,_|crate::recent_files::run(r)),
@@ -214,6 +210,8 @@ const QUERIES: &[(&str, Query)] = &[
     ("dockAction", |r,_,_| crate::dock_action::run(r)),
     ("dockActionDone", |r,_,_| crate::dock_action::run(r)),
     ("performanceProfile", |r,_,_| crate::preview_profile::query(r)),
+    ("issue.createFromPrevious", |r,s,_| crate::issue::run(r,s,false)),
+    ("issue.preview", |r,s,_| crate::issue::run(r,s,true)),
 ];
 
 fn describe_commands() -> Result<Value, String> {

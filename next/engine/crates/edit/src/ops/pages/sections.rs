@@ -31,7 +31,7 @@ impl Book {
         let i = if let Some(i) = at {
             i
         } else {
-            let id = w.new_id();
+            let id = w.new_id()?;
             self.sections.push(format!("<Section Self=\"{id}\" Length=\"1\" AlternateLayoutLength=\"1\" AlternateLayout=\"\" Name=\"\" ContinueNumbering=\"true\" IncludeSectionPrefix=\"false\" Marker=\"\" PageStart=\"{}\" SectionPrefix=\"\"><Properties><PageNumberStyle type=\"enumeration\">Arabic</PageNumberStyle></Properties></Section>",escape(page)));
             self.sections.len() - 1
         };

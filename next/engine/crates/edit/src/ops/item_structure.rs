@@ -203,7 +203,7 @@ pub(super) fn group(w: &mut Work<'_>, ids: &[String]) -> Result<(), EditError> {
         })
         .collect();
     let indent = indent_before(&t, ix.nodes[front].start).to_owned();
-    let id = w.new_id();
+    let id = w.new_id()?;
     let mut text = group_open(&id, layer.as_deref(), &indent);
     for &m in &members {
         text.push('\n');

@@ -51,7 +51,7 @@ fn inks(doc: &Document, item: &PageItem, to: &Affine, page: &Rect, skip: &HashSe
         ItemKind::Rectangle { content } | ItemKind::Oval { content } | ItemKind::Polygon { content } => content.is_some() || paints(item),
         ItemKind::GraphicLine => paints(item),
         ItemKind::TextFrame(frame) => {
-            paints(item) || doc.stories.get(&frame.story).is_some_and(|s| s.all_runs().iter().any(|r| !r.text.is_empty()))
+            paints(item) || doc.stories.get(&frame.story).is_some_and(|story| story.any_run(|run| !run.text.is_empty()))
         }
         ItemKind::Other { .. } => true,
         ItemKind::Group { .. } => unreachable!(),

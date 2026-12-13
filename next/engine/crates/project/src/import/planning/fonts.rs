@@ -2,7 +2,7 @@
 
 use super::files::PlannedFiles;
 use crate::format::{FontFacts, RefKind};
-use crate::import::names::{file_name, recorded_name};
+use crate::import::names::file_name;
 use crate::import::{FontRow, Item, Prepared, Src};
 use crate::manifest::Project;
 use crate::paths::{self, RelPath};
@@ -95,9 +95,8 @@ impl FontFile {
             Ok(rel) => (Src::Keep(rel.clone()), rel, None),
             Err(_) => {
                 let disk = file_name(&self.path);
-                let name = files.unique_name(fonts_dir, &disk);
-                let dest = fonts_dir.join(&name).unwrap();
-                (Src::Copy(self.path.clone()), dest, (name != disk).then(|| recorded_name(&disk)))
+                let (dest, original) = files.reserve_destination(fonts_dir, &disk);
+                (Src::Copy(self.path.clone()), dest, original)
             }
         };
         for usage in &self.uses {

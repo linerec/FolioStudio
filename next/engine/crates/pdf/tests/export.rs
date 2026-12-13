@@ -148,6 +148,66 @@ fn page_content(d: &lopdf::Document) -> String {
 }
 
 #[test]
+fn page_information_without_a_font_still_reserves_its_strip() {
+    let opts = ExportOptions {
+        output_profile: Some(fake_profile()),
+        marks: Marks { page_info: true, ..Default::default() },
+        ..Default::default()
+    };
+    let (pdf, report) = export_doc(&document(), opts);
+    let (_, id) = pdf.get_pages().into_iter().next().unwrap();
+    let page = pdf.get_object(id).unwrap().as_dict().unwrap();
+    let media: Vec<_> = page.get(b"MediaBox").unwrap().as_array().unwrap().iter().map(|v| v.as_float().unwrap()).collect();
+    assert_eq!(media, [0.0, 0.0, 200.0, 330.0]);
+    assert!(report.fonts_embedded.is_empty());
+    let content = lopdf::content::Content::decode(&pdf.get_page_content(id)).unwrap();
+    assert!(content.operations.iter().all(|op| op.operator != "BT"));
+}
+
+#[test]
+fn page_information_places_one_export_time_at_each_sheets_right_edge() {
+    use folio_text::{FontSource, FontStore};
+
+    let mut doc = document();
+    let mut second = doc.spreads[0].pages[0].clone();
+    second.index = 1;
+    second.name = "iv".into();
+    second.id = "p2".into();
+    second.bounds.right += 80.0;
+    doc.spreads.push(Spread { pages: vec![second], ..Default::default() });
+    let dirs: Vec<_> = FontStore::system_dirs().into_iter().filter(|(_, source)| *source == FontSource::System).collect();
+    let fonts = FontStore::from_dirs(&dirs);
+    let opts = ExportOptions {
+        document_name: "folder/issue.folio".into(),
+        output_profile: Some(fake_profile()),
+        marks: Marks { page_info: true, ..Default::default() },
+        ..Default::default()
+    };
+    let out = export(&doc, &DocumentLayout::default(), &fonts, None, &opts).unwrap();
+    assert_eq!(out.report.fonts_embedded.len(), 1);
+    let pdf = lopdf::Document::load_mem(&out.pdf).unwrap();
+    let pages = pdf.get_pages();
+    assert_eq!(pages.len(), 2);
+    let info = deref(&pdf, pdf.trailer.get(b"Info").unwrap()).as_dict().unwrap();
+    let date = std::str::from_utf8(info.get(b"CreationDate").unwrap().as_str().unwrap()).unwrap();
+    let day = format!("{}-{}-{}", &date[2..6], &date[6..8], &date[8..10]);
+    let time = format!("{}:{}", &date[10..12], &date[12..14]);
+    let mut right_origins = Vec::new();
+    for (number, label) in [(1, "1"), (2, "iv")] {
+        let content = lopdf::content::Content::decode(&pdf.get_page_content(pages[&number])).unwrap();
+        let origins: Vec<_> = content.operations.iter().filter(|op| op.operator == "Tm")
+            .map(|op| op.operands[4].as_float().unwrap()).collect();
+        assert_eq!(origins.len(), 2);
+        assert_eq!(origins[0], 0.0);
+        right_origins.push(origins[1]);
+        let text = pdf.extract_text(&[number]).unwrap();
+        let words: Vec<_> = text.split_whitespace().collect();
+        assert_eq!(words, ["issue.folio", label, &day, &time, "UTC"]);
+    }
+    assert!((right_origins[1] - right_origins[0] - 80.0).abs() < 0.001);
+}
+
+#[test]
 fn boxes_without_and_with_bleed_and_marks() {
     let doc = document();
     let opts = ExportOptions { output_profile: Some(fake_profile()), ..Default::default() };

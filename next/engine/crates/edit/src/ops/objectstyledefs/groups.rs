@@ -89,7 +89,7 @@ fn insert_style(t: &str, ix: &Index, g: usize, element: &str, from: &str) -> Edi
         return (at..at, format!("\n{inner}{text}"));
     }
     if ix.local(t, g) == GROUP && let Some(&first) = kids.iter().find(|&&c| ix.local(t, c) == GROUP) {
-        let at = t[..ix.nodes[first].start].rfind('\n').map_or(ix.nodes[first].start, |p| p + 1);
+        let at = line_start(t, ix.nodes[first].start);
         return (at..at, format!("{inner}{text}\n"));
     }
     append_child(t, ix, g, &|_| text.clone(), None)
@@ -102,7 +102,7 @@ fn remove(t: &str, ix: &Index, i: usize) -> Edit {
         let g = &ix.nodes[p];
         return (g.start..g.end, format!("{} />", t[g.start..g.open_end - 1].trim_end()));
     }
-    let line = t[..n.start].rfind('\n').unwrap_or(n.start);
+    let line = line_break(t, n.start);
     (line..n.end, String::new())
 }
 

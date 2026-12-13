@@ -145,7 +145,7 @@ impl<'s> Importer<'s> {
         let ex = Index::scan(xml).map_err(|e| EditError::new("xml", e))?;
         let mut edits = Vec::new();
         for j in 1..ex.nodes.len() {
-            if ex.attr(xml, j, "Self").is_some() { edits.push(attr_edit(&ex, xml, j, "Self", &w.new_id())); }
+            if ex.attr(xml, j, "Self").is_some() { edits.push(attr_edit(&ex, xml, j, "Self", &w.new_id()?)); }
         }
         let mut out = xml.to_owned();
         for (range, value) in edits.into_iter().rev() { out.replace_range(range, &value); }
@@ -248,7 +248,7 @@ impl<'s> Importer<'s> {
         // the new Self as written in XML (escaped) and the new name (plain)
         let (new_name, new_self) = match tx.by_self(&tt, r) {
             Some(i) if same_def(i) => return Ok(r.to_owned()),
-            Some(_) if unnamed => (name.clone(), format!("{kind}/{}", w.new_id())),
+            Some(_) if unnamed => (name.clone(), format!("{kind}/{}", w.new_id()?)),
             Some(_) => {
                 let mut n = 2;
                 loop {

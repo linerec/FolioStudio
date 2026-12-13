@@ -1,0 +1,8 @@
+.recovery-dialog { background: var(--panel, #303237); color: inherit; border: 1px solid #787a80; border-radius: 6px; padding: 20px; width: min(420px, 85vw); max-height: 78vh; }
+.recovery-dialog::backdrop { background: #14161988; }
+.recovery-dialog h2 { margin: 0 0 12px; font-size: 16px; }
+.recovery-dialog section + section { border-top: 1px solid #8886; padding-top: 12px; margin-top: 12px; }
+.recovery-dialog time { display: block; margin: 4px 0; }
+.recovery-dialog footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.recovery-dialog input { width: 6em; }
+.recovery-dialog button { padding: 4px 12px; }

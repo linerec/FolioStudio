@@ -15,6 +15,41 @@ pub fn declarations(source: &str, prefix: &str) -> BTreeSet<String> {
     items_inventory(file.items, prefix)
 }
 
+#[cfg(test)]
+pub fn persisted(source: &str, prefix: &str) -> BTreeSet<String> {
+    saved_records(syn::parse_file(source).expect("valid Rust source").items, prefix)
+}
+
+#[cfg(test)]
+fn saved_records(items: Vec<Item>, prefix: &str) -> BTreeSet<String> {
+    let stored = items.into_iter().filter(|item| {
+        let attrs = match item {
+            Item::Struct(s) => &s.attrs,
+            Item::Enum(e) => &e.attrs,
+            _ => return false,
+        };
+        attrs.iter().filter(|a| a.path().is_ident("derive")).any(|a| {
+            a.parse_args_with(syn::punctuated::Punctuated::<syn::Path, syn::Token![,]>::parse_terminated)
+                .is_ok_and(|paths| paths.iter().any(|p| p.segments.last().is_some_and(|s| s.ident == "Serialize")))
+        })
+    }).collect();
+    items_inventory(stored, prefix)
+}
+
+/// As [`persisted`], for a file whose saved records are private to their module.
+#[cfg(test)]
+pub fn persisted_private(source: &str, prefix: &str) -> BTreeSet<String> {
+    let mut file = syn::parse_file(source).expect("valid Rust source");
+    for item in &mut file.items {
+        match item {
+            Item::Struct(s) => s.vis = syn::parse_quote!(pub),
+            Item::Enum(e) => e.vis = syn::parse_quote!(pub),
+            _ => {}
+        }
+    }
+    saved_records(file.items, prefix)
+}
+
 fn items_inventory(items: Vec<Item>, prefix: &str) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     for item in items {

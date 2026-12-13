@@ -1,10 +1,18 @@
 import type { KeyboardEvent } from 'react';
 
-/** Opening a different dialog focuses and selects its first non-toggle input. */
-export function focusFirstDialogInput(box: HTMLDivElement | null) {
-  const first = box?.querySelector<HTMLInputElement>('input:not([type=checkbox]):not([type=radio])');
+/** Select the first input on open and restore the previous focus on close. */
+export function focusDialog(box: HTMLDivElement | null) {
+  if (!box) return;
+  const previous = document.activeElement;
+  const first = box.querySelector<HTMLInputElement>('input:not([type=checkbox]):not([type=radio])');
   first?.focus();
   first?.select();
+  return () => {
+    const active = document.activeElement;
+    if (previous instanceof HTMLElement && previous.isConnected && (active === document.body || box.contains(active))) {
+      previous.focus({ preventScroll: true });
+    }
+  };
 }
 
 /** A field may consume a key before it reaches the form or a later status stage. */

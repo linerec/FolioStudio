@@ -53,7 +53,7 @@ pub(in crate::ops) fn set_cell_type(w: &mut Work<'_>, table: &str, cells: &[[usi
             let cell = &x.cells[k];
             let width = (span_size(&x.columns, "SingleColumnWidth", cell.column, cell.columns) - 1.0).max(0.0);
             let height = (span_size(&x.rows, "SingleRowHeight", cell.row, cell.rows) - 1.0).max(0.0);
-            graphic_rectangle(&w.new_id(), width, height, &x.indent)
+            graphic_rectangle(&w.new_id()?, width, height, &x.indent)
         } else {
             empty_cell_text(BASIC_PARAGRAPH, &x.indent)
         };

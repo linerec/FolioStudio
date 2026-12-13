@@ -9,6 +9,9 @@ import { setLanguage } from './i18n';
 import { initializeUserSettings } from './user-settings';
 import { followLanguageForEngineMessages } from './i18n/engine-locale';
 
+window.addEventListener('error', e => window.folio.reportError('renderer-error', e.error?.name, e.error?.stack));
+window.addEventListener('unhandledrejection', e => window.folio.reportError('renderer-rejection', e.reason?.name, e.reason?.stack));
+
 followLanguageForEngineMessages();
 
 initializeUserSettings().then(() => window.folio.settings()).then(s => setLanguage(s.language ?? 'system', s.systemLanguage), () => {})

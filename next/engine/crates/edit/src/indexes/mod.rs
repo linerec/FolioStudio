@@ -54,7 +54,7 @@ fn index_node(w: &mut Work<'_>) -> Result<(Index, usize), EditError> {
     }
     let at = ix.children(root).iter().find(|&&c| ix.local(t, c) == "BackingStory").map(|&c| ix.nodes[c].start)
         .unwrap_or(ix.nodes[root].close_start);
-    let id = w.new_id();
+    let id = w.new_id()?;
     w.splice("designmap.xml", vec![(at..at, format!("<Index Self=\"{id}\" />\n\t"))])?;
     let ix = w.index("designmap.xml")?;
     let t = w.text("designmap.xml")?;
@@ -227,8 +227,8 @@ pub(crate) fn set_topic(w: &mut Work<'_>, id: &String, name: &str, sort_order: &
         }
     }
     let at = match before {
-        Some(c) => line_of(ix.nodes[c].start),
-        None => line_of(ix.nodes[parent].close_start),
+        Some(c) => crate::ops::line_start(t, ix.nodes[c].start),
+        None => crate::ops::line_start(t, ix.nodes[parent].close_start),
     };
     outside.push((from..to, String::new()));
     outside.push((at..at, segment));
@@ -320,7 +320,7 @@ fn insert_reference(w: &mut Work<'_>, story: &str, at: &usize, topic: &String, k
         return Err(invalid("insertion point outside story"));
     }
     let place = snap(&chars, *at);
-    let id = w.new_id();
+    let id = w.new_id()?;
     let number = next_reference_number(w);
     let counted = match kind.as_str() {
         "ForNextNParagraphs" | "ForNextNPages" => {

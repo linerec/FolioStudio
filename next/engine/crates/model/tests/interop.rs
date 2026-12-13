@@ -7,7 +7,32 @@ use std::path::Path;
 #[test]
 fn every_model_declaration_is_registered() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let expected = inventory::inventory(&root.join("src"));
+    let mut expected = inventory::inventory(&root.join("src"));
+    // Collaboration sidecars persist their own model outside the IDML document.
+    for module in ["model", "store"] {
+        for entry in std::fs::read_dir(root.join("../collab/src").join(module)).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_some_and(|ext| ext == "rs") {
+                let prefix = format!("collab::{module}::{}::", path.file_stem().unwrap().to_string_lossy());
+                expected.extend(inventory::persisted(&std::fs::read_to_string(path).unwrap(), &prefix));
+            }
+        }
+    }
+    // Saved records that stay private to their module.
+    for (file, prefix) in [
+        ("collab/src/net/host/recovery.rs", "collab::net::host::recovery::"),
+        ("collab/src/net/host/state.rs", "collab::net::host::state::"),
+        ("collab/src/net/host/transfer.rs", "collab::net::host::transfer::"),
+        ("history/src/asset_cleanup.rs", "history::asset_cleanup::"),
+        ("server/src/disk_change/shared.rs", "server::disk_change::shared::"),
+    ] {
+        let source = std::fs::read_to_string(root.join("..").join(file)).unwrap();
+        expected.extend(inventory::persisted_private(&source, prefix));
+    }
+    let history = include_str!("../../history/src/schema.rs");
+    expected.extend(inventory::persisted(history, "history::").into_iter().filter(|name| {
+        matches!(name.split('.').next(), Some("history::Release" | "history::Metadata"))
+    }));
     let entries = interop::entries().unwrap();
     let registered: BTreeSet<_> = entries.iter().map(|e| e.item.to_string()).collect();
     let missing: Vec<_> = expected.difference(&registered).collect();

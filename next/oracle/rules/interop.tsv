@@ -1611,7 +1611,7 @@ textpath::OffsetJoin::Bevel	approximate	직선 한 줄로 잇는다. 선의 둥�
 textpath::OffsetJoin::Miter	approximate	선의 마이터 접합. 길이/굵기가 한계 미만일 때만 뾰족하고 그 밖은 bevel.	typepath-c6-rect-cw/typepath-c10-rect-top;typepath-c6-rect-cw/typepath-c10-rect-bottom;typepath-c6-poly/typepath-c10-poly-late-top;typepath-c6-poly/typepath-c10-poly-late-bottom
 textpath::OffsetJoin::Miter.0	approximate	마이터 한계(MiterLimit).	typepath-c6-rect-cw/typepath-c10-rect-top;typepath-c6-rect-cw/typepath-c10-rect-bottom;typepath-c6-poly/typepath-c10-poly-late-top;typepath-c6-poly/typepath-c10-poly-late-bottom
 ParagraphAttrs.hyphen_weight	approximate	HyphenWeight 0–10(좋은 간격 ↔ 하이픈 줄이기)을 직접 형식·스타일·상속·IDML에서 보존하고 단락 컴포저의 하이픈 비용에 곱한다. 5(기본)는 InDesign과 같고 다른 값은 InDesign 2025의 줄 시작 지수에 맞춰 구한 배수(표)라서 약 90 %의 행에서만 줄 나눔이 같다.	composer-c1/composer-c1-weight-0;composer-c1/composer-c1-weight-3;composer-c1/composer-c1-weight-10
-ParagraphAttrs.hyphenate_across_columns	approximate	HyphenateAcrossColumns(단 경계에서 하이픈 허용)를 직접 형식·스타일·상속·IDML에서 보존하고 단락 컴포저에 적용한다: 끄면 단 마지막 행(넘친 글 앞 행 포함)이 하이픈으로 끝나는 것을 피해 문단을 다시 나눈다. 단수행 컴포저·표·각주·단 걸치기와의 결합은 측정하지 않았다.	composer-c1-across/composer-c1-across-false;composer-c1-across/composer-c1-across-direct-false;composer-c1-across/composer-c1-across-direct-false-3col
+ParagraphAttrs.hyphenate_across_columns	approximate	HyphenateAcrossColumns(단 경계에서 하이픈 허용)를 직접 형식·스타일·상속·IDML에서 보존하고 단락 컴포저에 적용한다: 끄면 단 마지막 행(넘친 글 앞 행 포함)이 하이픈으로 끝나는 것을 피해 문단을 다시 나눈다. 영문 단수행 컴포저의 한 단 넘침·두 단 연결에서는 입력 하이픈과 사전 하이픈 모두 켜기·끄기의 줄 끝이 같았다. 표·각주·단 걸치기와의 결합은 미측정이다.	composer-c1-across/composer-c1-across-false;composer-c1-across/composer-c1-across-direct-false;composer-c1-across/composer-c1-across-direct-false-3col
 CharacterAttrs.fill_gradient	approximate	글자 칠의 그레이디언트 놓임(IDML GradientFillStart·Length·Angle). 자동(시작 0 0, 길이 -1)은 열마다 줄마다 열 너비 전체, 직접 지정은 글 영역 왼쪽 위 기준: 선형·방사형 인쇄가 InDesign과 같다. 연결 프레임은 프레임마다 원점(인쇄 대조). 표 칸·각주 글과 패스 위 글자의 그레이디언트는 단색으로 근사하고, 회전한 프레임과 여러 단은 InDesign DOM·PDF 실측만 있다(사례 없음).	basic/gradtext-c1-auto;basic/gradtext-c1-explicit;basic/gradtext-c1-radial;basic/gradtext-c1-threaded;basic/gradtext-c1-stroke
 CharacterAttrs.stroke_gradient	approximate	글자 획의 그레이디언트 놓임(IDML GradientStrokeStart·Length·Angle). 칠과 같은 규칙이며 직접 지정한 선형 획을 인쇄 대조했다. 표 칸·각주 글과 패스 위 글자는 단색으로 근사한다.	basic/gradtext-c1-auto;basic/gradtext-c1-explicit;basic/gradtext-c1-radial;basic/gradtext-c1-threaded;basic/gradtext-c1-stroke
 layout::PlacedGlyph.fill_gradient	folio-only	글자 범위의 칠 그레이디언트 놓임을 전달하는 조판 결과. IDML 원문은 문자 속성이 소유.	basic/gradtext-c1-auto;basic/gradtext-c1-explicit;basic/gradtext-c1-radial;basic/gradtext-c1-threaded;basic/gradtext-c1-stroke
@@ -1697,3 +1697,402 @@ VerticalChars.rotation	approximate	글자 회전(CharacterRotation, 도): 글자
 VerticalChars.upright_single_byte	approximate	반각 글자 회전(RotateSingleByteCharacters): 세로 글에서 반각 글자를 눕히지 않고 똑바로 세운다(인쇄 대조 vt-rot 의 ABC). 읽고 원문 보존.	vtext/vt-rot
 ParagraphAttrs.auto_tcy	approximate	자동 세로 안 가로(AutoTcy, 자릿수 0~9): 세로 글에서 이 자릿수 이하의 반각 숫자 묶음을 세로 안 가로로 세운다(인쇄 대조 vtext2/vt2-autotcy: 2자리에서 11·21·25 는 세우고 2026·100 은 눕히며 한 자리 3 은 똑바로). 단락 형식 autoTcy 로 읽고 쓰고 원문 보존. 다른 점: 숫자와 로마자가 붙어 있을 때(예 A1)는 한 묶음으로 센다.	vtext2/vt2-autotcy
 ParagraphAttrs.auto_tcy_roman	approximate	자동 세로 안 가로에 로마자 포함(AutoTcyIncludeRoman): 반각 로마자 묶음도 자릿수 이하면 세운다(인쇄 대조 vtext2/vt2-autotcy: 3자리에서 AB·CDE). 단락 형식 autoTcyIncludeRoman 으로 읽고 쓰고 원문 보존.	vtext2/vt2-autotcy
+collab::model::catalog::Boundary	folio-only	협업 할당 범위를 정할 때 계산하는 값. 문서 파일에 저장하지 않는다.	collab/space
+collab::model::catalog::Boundary.object	folio-only	협업 할당 범위를 정할 때 계산하는 값. 문서 파일에 저장하지 않는다.	collab/space
+collab::model::catalog::Boundary.owner_page	folio-only	협업 할당 범위를 정할 때 계산하는 값. 문서 파일에 저장하지 않는다.	collab/space
+collab::model::catalog::Boundary.pages	folio-only	협업 할당 범위를 정할 때 계산하는 값. 문서 파일에 저장하지 않는다.	collab/space
+collab::model::catalog::Flow	folio-only	협업 할당 범위를 정할 때 계산하는 값. 문서 파일에 저장하지 않는다.	collab/space
+collab::model::catalog::Flow.frame	folio-only	협업 할당 범위를 정할 때 계산하는 값. 문서 파일에 저장하지 않는다.	collab/space
+collab::model::catalog::Flow.lines	folio-only	협업 할당 범위를 정할 때 계산하는 값. 문서 파일에 저장하지 않는다.	collab/space
+collab::model::catalog::Flow.page	folio-only	협업 할당 범위를 정할 때 계산하는 값. 문서 파일에 저장하지 않는다.	collab/space
+collab::model::catalog::ThreadFlow	folio-only	협업 할당 범위를 정할 때 계산하는 값. 문서 파일에 저장하지 않는다.	collab/space
+collab::model::catalog::ThreadFlow.chars	folio-only	협업 할당 범위를 정할 때 계산하는 값. 문서 파일에 저장하지 않는다.	collab/space
+collab::model::catalog::ThreadFlow.fingerprints	folio-only	협업 할당 범위를 정할 때 계산하는 값. 문서 파일에 저장하지 않는다.	collab/space
+collab::model::catalog::ThreadFlow.frames	folio-only	협업 할당 범위를 정할 때 계산하는 값. 문서 파일에 저장하지 않는다.	collab/space
+collab::model::catalog::ThreadFlow.starts	folio-only	협업 할당 범위를 정할 때 계산하는 값. 문서 파일에 저장하지 않는다.	collab/space
+collab::model::catalog::ThreadFlow.unsupported	folio-only	협업 할당 범위를 정할 때 계산하는 값. 문서 파일에 저장하지 않는다.	collab/space
+collab::model::catalog::ThreadLink	folio-only	협업 할당 범위를 정할 때 계산하는 값. 문서 파일에 저장하지 않는다.	collab/space
+collab::model::catalog::ThreadLink.frame	folio-only	협업 할당 범위를 정할 때 계산하는 값. 문서 파일에 저장하지 않는다.	collab/space
+collab::model::catalog::ThreadLink.from	folio-only	협업 할당 범위를 정할 때 계산하는 값. 문서 파일에 저장하지 않는다.	collab/space
+collab::model::catalog::ThreadLink.next	folio-only	협업 할당 범위를 정할 때 계산하는 값. 문서 파일에 저장하지 않는다.	collab/space
+collab::model::catalog::ThreadLink.to	folio-only	협업 할당 범위를 정할 때 계산하는 값. 문서 파일에 저장하지 않는다.	collab/space
+collab::model::chat::Action	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Action::Delete	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Action::Delete.0	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Action::Edit	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Action::Edit.post	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Action::Edit.text	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Action::Image	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Action::Image.text	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Action::Image.thumbnail	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Action::Pin	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Action::Pin.post	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Action::Pin.value	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Action::Post	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Action::Post.references	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Action::Post.system	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Action::Post.text	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Action::Read	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Action::Read.0	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Action::Resolve	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Action::Resolve.post	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Action::Resolve.value	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Entry	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Entry.action	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Entry.actor	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Entry.seq	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Entry.time	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Post	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Post.actor	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Post.edited	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Post.image	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Post.pinned	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Post.references	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Post.resolved	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Post.system	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Post.text	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Post.time	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Reference	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Reference.bounds	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Reference.document	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Reference.fingerprint	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Reference.page	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Reference.target	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::net::host::state::Record.system_chat	folio-only	할당 변경과 같은 체크포인트에서 기록하는 시스템 메시지.	collab/space
+collab::model::chat::Reference.scope	folio-only	참조를 볼 수 있어야 하는 페이지 집합.	collab/space
+collab::model::chat::Reference.anchor	folio-only	메시지에서 선택한 단어 위치.	collab/space
+collab::model::chat::Reference.thumbnail	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Room	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Room.captures	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Room.closed	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Room.deleted_scope	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Room.members	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Room.posts	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Room.read	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Room.restricted	folio-only	이 채널에서 메시지 입력을 제한한 참여자.	collab/space
+collab::model::chat::Room.title	folio-only	호스트가 지정한 채널 이름.	collab/space
+collab::model::chat::Room.seq	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Target	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Target::Area	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Target::Objects	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Target::Objects.0	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Target::Page	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Target::Text	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Target::Text.end	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Target::Text.start	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::chat::Target::Text.story	folio-only	협업 대화 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::layout::LayoutBook	folio-only	협업 레이아웃 변경 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::layout::LayoutBook.issued	folio-only	협업 레이아웃 변경 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::layout::LayoutBook.ledger	folio-only	협업 레이아웃 변경 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::layout::Operation	folio-only	협업 레이아웃 변경 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::layout::Operation::Arrange	folio-only	협업 레이아웃 변경 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::layout::Operation::Arrange.id	folio-only	협업 레이아웃 변경 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::layout::Operation::Arrange.order	folio-only	협업 레이아웃 변경 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::layout::Operation::Create	folio-only	협업 레이아웃 변경 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::layout::Operation::Create.id	folio-only	협업 레이아웃 변경 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::layout::Operation::Create.story	folio-only	협업 레이아웃 변경 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::layout::Operation::Create.xml	folio-only	협업 레이아웃 변경 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::layout::Operation::Delete	folio-only	협업 레이아웃 변경 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::layout::Operation::Delete.id	folio-only	협업 레이아웃 변경 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::layout::Request	folio-only	협업 레이아웃 변경 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::layout::Request.assignment	folio-only	협업 레이아웃 변경 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::layout::Request.base	folio-only	협업 레이아웃 변경 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::layout::Request.operation	folio-only	협업 레이아웃 변경 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::layout::Request.page	folio-only	협업 레이아웃 변경 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Change	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Change.assignment	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Change.base	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Change.document	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Change.object	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Change.xml	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Conflict	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Conflict.assignment	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Conflict.base	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Conflict.device	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Conflict.document	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Conflict.host	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Conflict.incoming	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Conflict.kind	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Conflict.layout	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Conflict.object	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::ConflictKind	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::ConflictKind::AssignmentEnded	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::ConflictKind::Concurrent	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::ConflictKind::DeletedObject	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::ConflictKind::DeletedPage	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::ConflictKind::Locked	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Ledger	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Ledger.conflicts	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Ledger.receipts	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Reason	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Reason::Device	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Reason::Ownership	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Reason::Permission	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Reason::ReusedRequest	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Reason::UnknownBase	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Reason::Xml	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Reason::Xml.0	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Receipt	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Receipt::Accepted	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Receipt::Accepted.0	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Receipt::Already	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Receipt::Already.0	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Receipt::Pending	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Receipt::Pending.conflict	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Receipt::Rejected	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Receipt::Rejected.0	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Recorded	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Recorded.fingerprint	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::receive::Recorded.receipt	folio-only	협업 수신과 충돌 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::recovery::AssetHistory	folio-only	협업 복구 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::recovery::AssetHistory.current	folio-only	협업 복구 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::recovery::AssetHistory.versions	folio-only	협업 복구 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::recovery::Revision	folio-only	협업 복구 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::recovery::Revision.sequence	folio-only	협업 복구 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::recovery::Revision.version	folio-only	협업 복구 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::replica::Replica	folio-only	협업 작업본 기준판 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::replica::Replica.base	folio-only	협업 작업본 기준판 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::replica::Replica.part_heads	folio-only	협업 작업본 기준판 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::replica::Replica.waiting	folio-only	협업 작업본 기준판 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Assignment	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Assignment.deadline	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Assignment.document	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Assignment.edited_since_submission	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Assignment.pages	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Assignment.permission	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Assignment.person	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Assignment.phase	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Assignment.reference_pages	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Device	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Device.allowed	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Device.first_seen	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Device.last_seen	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Device.name	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Device.os	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Device.person	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Device.slot	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Lock	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Lock::Assignment	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Lock::Assignment.0	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Lock::Object	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Lock::Object.document	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Lock::Object.id	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Lock::Page	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Lock::Page.document	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Lock::Page.page	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Permission	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Permission::Layout	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Permission::Text	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Permission::TextImages	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Person	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Person.color	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Person.name	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Person.note	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Phase	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Phase::Complete	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Phase::Editing	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Phase::Locked	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Phase::Ready	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Phase::Revoked	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Phase::Submitted	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Space	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Space.assignments	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Space.devices	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Space.granted	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Space.host	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Space.id	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Space.locks	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Space.next_slot	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Space.owners	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Space.people	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::space::Space.kept	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::versions::Choice	folio-only	협업 제출 버전과 결정 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::versions::Choice::AcceptIncoming	folio-only	협업 제출 버전과 결정 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::versions::Choice::KeepBoth	folio-only	협업 제출 버전과 결정 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::versions::Choice::KeepHost	folio-only	협업 제출 버전과 결정 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::versions::Choice::RestoreAndAccept	folio-only	협업 제출 버전과 결정 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::versions::Choice::RestoreBase	folio-only	협업 제출 버전과 결정 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::versions::Decision	folio-only	협업 제출 버전과 결정 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::versions::Decision.choice	folio-only	협업 제출 버전과 결정 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::versions::Decision.previous	folio-only	협업 제출 버전과 결정 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::versions::Decision.result	folio-only	협업 제출 버전과 결정 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::versions::Decision.time	folio-only	협업 제출 버전과 결정 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::versions::Decisions	folio-only	협업 제출 버전과 결정 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::versions::Decisions.entries	folio-only	협업 제출 버전과 결정 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::versions::Submission	folio-only	협업 제출 버전과 결정 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::versions::Submission.assignment	folio-only	협업 제출 버전과 결정 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::versions::Submission.device	folio-only	협업 제출 버전과 결정 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::versions::Submission.memo	folio-only	협업 제출 버전과 결정 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::versions::Submission.signature	folio-only	협업 제출 버전과 결정 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::versions::Submission.versions	folio-only	협업 제출 버전과 결정 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::versions::Submissions	folio-only	협업 제출 버전과 결정 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::versions::Submissions.entries	folio-only	협업 제출 버전과 결정 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::versions::SubmittedVersion	folio-only	협업 제출 버전과 결정 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::versions::SubmittedVersion.assignment	folio-only	협업 제출 버전과 결정 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::versions::SubmittedVersion.device	folio-only	협업 제출 버전과 결정 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::versions::SubmittedVersion.number	folio-only	협업 제출 버전과 결정 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::versions::SubmittedVersion.pages	folio-only	협업 제출 버전과 결정 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::versions::SubmittedVersion.time	folio-only	협업 제출 버전과 결정 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::versions::SubmittedVersion.version	folio-only	협업 제출 버전과 결정 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::versions::SubmittedVersion.warnings	folio-only	협업 제출 버전과 결정 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::xml::XmlError	folio-only	협업 XML 검사 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::xml::XmlError::Attribute	folio-only	협업 XML 검사 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::xml::XmlError::Declaration	folio-only	협업 XML 검사 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::xml::XmlError::Depth	folio-only	협업 XML 검사 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::xml::XmlError::Element	folio-only	협업 XML 검사 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::xml::XmlError::Elements	folio-only	협업 XML 검사 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::xml::XmlError::Entity	folio-only	협업 XML 검사 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::xml::XmlError::Identity	folio-only	협업 XML 검사 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::xml::XmlError::Link	folio-only	협업 XML 검사 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::xml::XmlError::Size	folio-only	협업 XML 검사 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::xml::XmlError::Syntax	folio-only	협업 XML 검사 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::blobs::Digest	folio-only	협업 저장소 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::blobs::Digest.0	folio-only	협업 저장소 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::participant::Participant	folio-only	협업 참여자 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::participant::Participant.last_host	folio-only	협업 참여자 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::participant::Participant.layout_heads	folio-only	협업 참여자 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::participant::Participant.layout_outgoing	folio-only	협업 참여자 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::participant::Participant.outgoing	folio-only	협업 참여자 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::participant::Participant.replica	folio-only	협업 참여자 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::participant::Participant.refresh	folio-only	협업 참여자 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::participant::Participant.reviews	folio-only	협업 참여자 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::state::Activity	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::state::Activity.actor	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::state::Activity.event	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::state::Activity.target	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::state::Activity.time	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::state::HostState	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::state::HostState.activity	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::state::HostState.asset_history	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::state::HostState.decisions	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::state::HostState.issued	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::state::HostState.last_checkpoint	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::state::HostState.layout	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::state::HostState.ledger	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::state::HostState.rooms	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::state::HostState.space	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::state::HostState.submissions	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::state::InboxEntry	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::state::InboxEntry::Layout	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::state::InboxEntry::Layout.0	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::state::InboxEntry::Object	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::state::InboxEntry::Object.0	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::state::Incoming	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::state::Incoming.change	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::state::Incoming.device	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::state::Incoming.request	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::state::IncomingLayout	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::state::IncomingLayout.device	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::state::IncomingLayout.layout	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::state::IncomingLayout.request	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::store::history::Milestones	folio-only	협업 공간의 버전 기록 복구 지점. 프로젝트에 보관한다.	collab/space
+collab::store::history::Milestones.heads	folio-only	협업 공간의 버전 기록 복구 지점. 프로젝트에 보관한다.	collab/space
+collab::store::history::Milestones.pending	folio-only	협업 공간의 버전 기록 복구 지점. 프로젝트에 보관한다.	collab/space
+collab::store::history::Milestones.sealed	folio-only	협업 공간의 버전 기록 복구 지점. 프로젝트에 보관한다.	collab/space
+collab::store::history::Milestones.waiting	folio-only	협업 공간의 버전 기록 복구 지점. 프로젝트에 보관한다.	collab/space
+collab::store::history::Trail	folio-only	협업 공간의 버전 기록 복구 지점. 프로젝트에 보관한다.	collab/space
+collab::store::history::Trail.activity_count	folio-only	협업 공간의 버전 기록 복구 지점. 프로젝트에 보관한다.	collab/space
+collab::store::history::Trail.heads	folio-only	협업 공간의 버전 기록 복구 지점. 프로젝트에 보관한다.	collab/space
+collab::store::history::Trail.pending	folio-only	협업 공간의 버전 기록 복구 지점. 프로젝트에 보관한다.	collab/space
+collab::model::working_copy::Delta	folio-only	참여자 작업 사본의 추가·삭제·표시 범위를 전달한다.	collab/space
+collab::model::working_copy::Delta.parts	folio-only	참여자 작업 사본의 추가·삭제·표시 범위를 전달한다.	collab/space
+collab::model::working_copy::Delta.removed	folio-only	참여자 작업 사본의 추가·삭제·표시 범위를 전달한다.	collab/space
+collab::model::working_copy::Delta.visible	folio-only	참여자 작업 사본의 추가·삭제·표시 범위를 전달한다.	collab/space
+collab::model::working_copy::Delta.decided	folio-only	협업 작업본 기준판 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::working_copy::Delta.references	folio-only	협업 작업본 기준판 기록. IDML 문서 밖에 저장한다.	collab/space
+history::Metadata	folio-only	프로젝트 버전 기록에 보존하는 버전 정보다.	collab/space
+history::Metadata.authors	folio-only	프로젝트 버전 기록에 보존하는 버전 정보다.	collab/space
+history::Metadata.changes	folio-only	프로젝트 버전 기록에 보존하는 버전 정보다.	collab/space
+history::Metadata.document	folio-only	프로젝트 버전 기록에 보존하는 버전 정보다.	collab/space
+history::Metadata.kind	folio-only	프로젝트 버전 기록에 보존하는 버전 정보다.	collab/space
+history::Metadata.name	folio-only	프로젝트 버전 기록에 보존하는 버전 정보다.	collab/space
+history::Metadata.note	folio-only	프로젝트 버전 기록에 보존하는 버전 정보다.	collab/space
+history::Metadata.offset_minutes	folio-only	프로젝트 버전 기록에 보존하는 버전 정보다.	collab/space
+history::Metadata.release	folio-only	프로젝트 버전 기록에 보존하는 버전 정보다.	collab/space
+history::Metadata.utc_seconds	folio-only	프로젝트 버전 기록에 보존하는 버전 정보다.	collab/space
+history::Release	folio-only	프로젝트 버전 기록에 보존하는 출고 재현 정보다.	collab/space
+history::Release.document_name	folio-only	프로젝트 버전 기록에 보존하는 출고 재현 정보다.	collab/space
+history::Release.engine	folio-only	프로젝트 버전 기록에 보존하는 출고 재현 정보다.	collab/space
+history::Release.files	folio-only	프로젝트 버전 기록에 보존하는 출고 재현 정보다.	collab/space
+history::Release.fonts	folio-only	출고 때 사용한 글꼴의 이름·버전·파일 해시다.	collab/space
+history::Release.output	folio-only	프로젝트 버전 기록에 보존하는 출고 재현 정보다.	collab/space
+history::Release.output_date	folio-only	프로젝트 버전 기록에 보존하는 출고 재현 정보다.	collab/space
+history::Release.seconds	folio-only	프로젝트 버전 기록에 보존하는 출고 재현 정보다.	collab/space
+history::Release.settings	folio-only	프로젝트 버전 기록에 보존하는 출고 재현 정보다.	collab/space
+collab::net::host::state::Record.deleted_assets	folio-only	호스트가 명시적으로 자동 복구에서 제외한 자산 경로와 버전.	collab/space
+collab::net::host::state::Record.received_again	folio-only	호스트가 다시 받은 변경과 복원 사건.	collab/space
+collab::net::host::recovery::Recovery	folio-only	프로젝트와 별도로 보관하는 복원 비교 결과.	collab/space
+collab::net::host::recovery::Recovery.incident	folio-only	비교에 쓴 두 공간 상태의 식별값.	collab/space
+collab::net::host::recovery::Recovery.expected	folio-only	이전 공간 상태에 빠져 있던 승인 요청과 본문 지문.	collab/space
+collab::net::host::recovery::Received	folio-only	복원 후 다시 수신한 승인 요청.	collab/space
+collab::net::host::recovery::Received.incident	folio-only	변경을 다시 수신한 복원 사건.	collab/space
+collab::net::host::recovery::Received.document	folio-only	변경을 받은 문서.	collab/space
+collab::net::host::recovery::Received.object	folio-only	변경 대상 개체.	collab/space
+collab::net::host::recovery::Received.time	folio-only	변경을 처음 다시 받은 시각.	collab/space
+server::disk_change::shared::Pending	folio-only	외부 변경을 선택하는 동안 저장한 두 판과 재시작 상태.	collab/space
+server::disk_change::shared::Pending.base	folio-only	외부 변경을 선택하는 동안 저장한 두 판과 재시작 상태.	collab/space
+server::disk_change::shared::Pending.mine	folio-only	외부 변경을 선택하는 동안 저장한 두 판과 재시작 상태.	collab/space
+server::disk_change::shared::Pending.outside	folio-only	외부 변경을 선택하는 동안 저장한 두 판과 재시작 상태.	collab/space
+server::disk_change::shared::Pending.version	folio-only	외부 변경을 선택하는 동안 저장한 두 판과 재시작 상태.	collab/space
+server::disk_change::shared::Pending.publishing	folio-only	외부 변경을 선택하는 동안 저장한 두 판과 재시작 상태.	collab/space
+collab::net::host::state::Record	folio-only	이전한 호스트 기기와 확인 대기 정보.	collab/space
+collab::net::host::state::Record.transfer	folio-only	이전한 호스트 기기와 확인 대기 정보.	collab/space
+collab::net::host::state::Record.chat_receipts	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::net::host::state::Record.checkpoint	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::net::host::state::Record.closed	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::net::host::state::Record.closing	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::net::host::state::Record.deadlines	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::net::host::state::Record.font_devices	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::net::host::state::Record.history	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::net::host::state::Record.lock_versions	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::net::host::state::Record.migration	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::net::host::state::Record.milestones	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::net::host::state::Record.pins	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::net::host::state::Record.region	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::net::host::state::Record.relay_used	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::net::host::state::Record.revision	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::net::host::state::Record.saved_part	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::net::host::state::Record.space	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::net::host::state::Record.state	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::net::host::state::Record.tickets	folio-only	협업 공간 상태 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::net::host::transfer::Transfer	folio-only	호스트 이전 회차와 아직 확인하지 않은 기기.	collab/space
+collab::net::host::transfer::Transfer.generation	folio-only	호스트 이전 회차와 아직 확인하지 않은 기기.	collab/space
+collab::net::host::transfer::Transfer.awaiting	folio-only	호스트 이전 회차와 아직 확인하지 않은 기기.	collab/space
+collab::net::host::transfer::Credentials	folio-only	프로젝트 밖 암호화된 호스트 이전 파일.	collab/space
+collab::net::host::transfer::Credentials.project	folio-only	프로젝트 밖 암호화된 호스트 이전 파일.	collab/space
+collab::net::host::transfer::Credentials.space	folio-only	프로젝트 밖 암호화된 호스트 이전 파일.	collab/space
+collab::net::host::transfer::Credentials.generation	folio-only	프로젝트 밖 암호화된 호스트 이전 파일.	collab/space
+collab::net::host::transfer::Credentials.host	folio-only	프로젝트 밖 암호화된 호스트 이전 파일.	collab/space
+collab::net::host::transfer::Credentials.invitations	folio-only	프로젝트 밖 암호화된 호스트 이전 파일.	collab/space
+collab::store::state::Incoming.review_overlap	folio-only	같은 개체의 변경을 명시적으로 충돌 검토에 전달.	collab/space
+history::asset_cleanup::Receipt	folio-only	삭제 대상 지문, 저장 위치, 바이트 수와 시간.	collab/space
+history::asset_cleanup::Receipt.hash	folio-only	삭제 대상 지문, 저장 위치, 바이트 수와 시간.	collab/space
+history::asset_cleanup::Receipt.copy	folio-only	삭제 대상 지문, 저장 위치, 바이트 수와 시간.	collab/space
+history::asset_cleanup::Receipt.bytes	folio-only	삭제 대상 지문, 저장 위치, 바이트 수와 시간.	collab/space
+history::asset_cleanup::Receipt.time	folio-only	삭제 대상 지문, 저장 위치, 바이트 수와 시간.	collab/space
+history::asset_cleanup::Ledger	folio-only	중단 후 이어갈 자산 정리와 완료 내역.	collab/space
+history::asset_cleanup::Ledger.pending	folio-only	중단 후 이어갈 자산 정리와 완료 내역.	collab/space
+history::asset_cleanup::Ledger.removed	folio-only	중단 후 이어갈 자산 정리와 완료 내역.	collab/space
+history::asset_cleanup::Copy	folio-only	자산 이력과 복구 사본의 저장 구분.	collab/space
+history::asset_cleanup::Copy::Archive	folio-only	자산 이력과 복구 사본의 저장 구분.	collab/space
+history::asset_cleanup::Copy::Recovery	folio-only	자산 이력과 복구 사본의 저장 구분.	collab/space
+history::asset_cleanup::Schedule	folio-only	종료된 협업 공간과 자산별 보존 기한.	collab/space
+history::asset_cleanup::Schedule.spaces	folio-only	종료된 협업 공간과 자산별 보존 기한.	collab/space
+history::asset_cleanup::Schedule.deadlines	folio-only	종료된 협업 공간과 자산별 보존 기한.	collab/space
+history::asset_cleanup::AssetCleanup	folio-only	자산 정리 미리보기와 회수 용량.	collab/space
+history::asset_cleanup::AssetCleanup.count	folio-only	자산 정리 미리보기와 회수 용량.	collab/space
+history::asset_cleanup::AssetCleanup.bytes	folio-only	자산 정리 미리보기와 회수 용량.	collab/space
+history::asset_cleanup::AssetCleanup.token	folio-only	자산 정리 미리보기와 회수 용량.	collab/space
+history::asset_cleanup::AssetCleanup.reclaimed_bytes	folio-only	자산 정리 미리보기와 회수 용량.	collab/space
+history::asset_cleanup::AssetCleanup.total_reclaimed_bytes	folio-only	자산 정리 미리보기와 회수 용량.	collab/space
+collab::model::thread::Kept.following	folio-only	한 할당의 첫 문단 범위 뒤에 오는 문단 범위 목록.	collab/space
+collab::model::thread::Kept	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::thread::Kept.after	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::thread::Kept.before	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::thread::Kept.end	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::thread::Kept.frames	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::thread::Kept.overflow	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::thread::Kept.start	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::thread::KeptThread	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::thread::KeptThread.paragraphs	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space
+collab::model::thread::KeptThread.ranges	folio-only	협업 공간·배정·기기 기록. IDML 문서 밖에 저장한다.	collab/space

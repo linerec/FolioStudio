@@ -5,6 +5,7 @@ import { t as tr } from '../i18n';
 import { textFormat, textStory, type EditCommand, type EditResult, type TextProperties } from '../engine';
 import type { TextFormatting } from './textformat';
 import type { TableSelection } from './textedit';
+import { selectedCellRecords } from './table-selection';
 import type { Command } from './commands';
 import { fieldKey } from './keys';
 import { styleFields } from './textstyles/fields';
@@ -12,6 +13,12 @@ import { TextNumberField, formatNumeric, parseNumeric } from './controls/lengthf
 
 type Context = {path?:string;editable:boolean;table:TableSelection|null;stories:string[];edit:(label:string,commands:EditCommand[])=>Promise<EditResult|null>};
 type Target = {story:string;start:number;end:number};
+
+async function wholeStoryRange(story: string): Promise<Target> {
+  const { length } = await textStory(story);
+  return { story, start: 0, end: length };
+}
+
 export function useListOptions(control:TextFormatting,ctx:Context) {
   const [dialog,setDialog]=useState<{targets:Target[];values:Record<string,unknown>}|null>(null);
   useEffect(()=>setDialog(null),[ctx.path]);
@@ -19,14 +26,14 @@ export function useListOptions(control:TextFormatting,ctx:Context) {
   const targets=async():Promise<Target[]>=>{
     if(control.selection){const {story,start,end}=control.selection;return [{story,start,end}];}
     const table=ctx.table;
-    const ids=table?table.info.cells.filter(c=>c.cell[0]>=table.from[0]&&c.cell[0]<=table.to[0]&&c.cell[1]>=table.from[1]&&c.cell[1]<=table.to[1]).map(c=>c.id):ctx.stories;
-    return Promise.all([...new Set(ids)].map(async story=>({story,start:0,end:(await textStory(story)).length})));
+    const ids=table?selectedCellRecords(table).map(c=>c.id):ctx.stories;
+    return Promise.all([...new Set(ids)].map(wholeStoryRange));
   };
   const open=async()=>{
     if(control.selection){const s=control.selection;setDialog({targets:[{story:s.story,start:s.start,end:s.end}],values:s.format});return;}
     const table=ctx.table;if(!table)return;
-    const cells=table.info.cells.filter(c=>c.cell[0]>=table.from[0]&&c.cell[0]<=table.to[0]&&c.cell[1]>=table.from[1]&&c.cell[1]<=table.to[1]);
-    const targets=await Promise.all(cells.map(async c=>({story:c.id,start:0,end:[...(await textStory(c.id)).text].length})));
+    const cells=selectedCellRecords(table);
+    const targets=await Promise.all(cells.map(cell=>wholeStoryRange(cell.id)));
     const rows=await Promise.all(targets.map(t=>textFormat(t.story,t.start,t.end)));
     const values={...rows[0]?.format};
     for(const row of rows.slice(1))for(const key of Object.keys(values))if(JSON.stringify(values[key])!==JSON.stringify(row.format[key]))values[key]=null;

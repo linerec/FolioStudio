@@ -5,24 +5,21 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 function setup() {
-  const dir = process.env.FOLIO_USER_DATA
-    ? path.join(app.getPath('userData'), 'logs')
-    : path.join(app.getPath('home'), 'Library', 'Logs', 'Folio Studio');
+  const dir = path.join(app.getPath('userData'), 'logs');
   fs.mkdirSync(dir, { recursive: true });
-  const file = process.env.FOLIO_LOG || path.join(dir, 'app.log');
-  // Keep one previous run, so a relaunch doesn't hide the failure.
-  if (!process.env.FOLIO_LOG && fs.existsSync(file)) fs.renameSync(file, path.join(dir, 'app.previous.log'));
-  process.env.FOLIO_LOG = file;
-  return { file, dir };
+  return { dir };
 }
 
 function menu(dir, t) {
   const route = command => (_item, win) => {
-    if (win && !win.isDestroyed()) win.webContents.send('folio:event', { event: 'ai-menu', command });
+    if (win && !win.isDestroyed()) win.webContents.send('folio:event', { event: 'native-menu', command });
   };
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: 'Folio Studio', submenu: [
-      { role: 'about', label: t('about') }, { type: 'separator' }, { label: t('settings'), submenu: [{ label: t('aiSettings'), click: route('ai.settings') }] },
+      { role: 'about', label: t('about') }, { type: 'separator' }, { label: t('settings'), submenu: [
+        { label: t('namedLocations'), click: route('id.edit.preferences.namedLocations') },
+        { label: t('aiSettings'), click: route('ai.settings') },
+      ] },
       { type: 'separator' }, { role: 'services', label: t('services') }, { type: 'separator' },
       // The renderer uses Command+H for frame edges. A native hide role would consume it.
       { label: t('hide'), click: () => app.hide() },
@@ -37,7 +34,7 @@ function menu(dir, t) {
   ]));
 }
 
-async function check(request, enginePath, log) {
+async function check(request, enginePath, log, recordError) {
   log(`startup app=${app.getVersion()} electron=${process.versions.electron} os=${process.platform} arch=${process.arch} resources=${process.resourcesPath}`);
   let timer;
   try {
@@ -46,7 +43,9 @@ async function check(request, enginePath, log) {
       new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('engine self-check timed out after 30s')), 30000); }),
     ]);
     log(`self-check ${JSON.stringify(result.header)}`);
+    if (!result.header?.ok) recordError('engine-self-check');
   } catch (e) {
+    recordError('engine-self-check', e);
     log(`self-check failed: ${e.stack || e}`);
   } finally {
     clearTimeout(timer);
@@ -57,6 +56,7 @@ async function check(request, enginePath, log) {
   // No arguments: reader prints usage and exits with 2, without opening any document.
   execFile(reader, [], { timeout: 10000 }, (error, stdout, stderr) => {
     const healthy = error?.code === 2 && stderr.includes('usage: folio-indd-reader');
+    if (!healthy) recordError('reader-start', error, error?.code);
     log(`reader launch ok=${healthy} code=${error?.code ?? 0} signal=${error?.signal || ''} ${stderr.trim()} ${healthy ? '' : error || ''}`);
   });
 }

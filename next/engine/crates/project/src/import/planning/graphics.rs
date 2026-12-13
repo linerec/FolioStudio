@@ -31,19 +31,19 @@ pub(in crate::import) fn graphics_of(doc: &Document) -> Vec<(String, Option<foli
             visit(i);
         }
     }
-    for st in doc.stories.values() {
-        for r in st.all_runs() {
-            for i in &r.inline {
-                visit(i);
+    for story in doc.stories.values() {
+        story.for_each_run(&mut |run| {
+            for item in &run.inline {
+                visit(item);
             }
-        }
+        });
     }
     let mut seen = HashSet::new();
     out.retain(|(id, _)| seen.insert(id.clone()));
     out
 }
 
-pub(super) fn plan(p: &Prepared<'_>, reader: &ReaderFiles, files: &mut PlannedFiles<'_>) -> (Vec<GraphicPlan>, LinkCounts) {
+pub(super) fn plan(p: &Prepared<'_>, reader: &ReaderFiles, files: &mut PlannedFiles<'_>, returned: &std::collections::HashMap<String, super::returned::Asset>) -> (Vec<GraphicPlan>, LinkCounts) {
     let entries = p.links.by_owner();
     let mut counts = LinkCounts::default();
     let mut graphics = Vec::new();
@@ -51,7 +51,7 @@ pub(super) fn plan(p: &Prepared<'_>, reader: &ReaderFiles, files: &mut PlannedFi
         let status = entries.get(self_id.as_str()).and_then(|entry| entry.status.as_ref());
         let mut gp = GraphicPlan {
             link_self: link.as_ref().map(|l| l.id.clone()).filter(|s| !s.is_empty()),
-            link: link.as_ref().and_then(|l| plan_link(&self_id, l, status, files, &mut counts)),
+            link: link.as_ref().and_then(|l| plan_link(&self_id, l, status, files, &mut counts, returned.get(&self_id))),
             self_id, preview: None, embedded: None,
         };
         reader.attach(&mut gp, link.as_ref(), files);
@@ -60,11 +60,22 @@ pub(super) fn plan(p: &Prepared<'_>, reader: &ReaderFiles, files: &mut PlannedFi
     (graphics, counts)
 }
 
-fn plan_link(owner: &str, link: &LinkInfo, status: Option<&LinkStatus>, files: &mut PlannedFiles<'_>, counts: &mut LinkCounts) -> Option<usize> {
+fn plan_link(owner: &str, link: &LinkInfo, status: Option<&LinkStatus>, files: &mut PlannedFiles<'_>, counts: &mut LinkCounts, returned: Option<&super::returned::Asset>) -> Option<usize> {
     counts.placements += 1;
     if link.embedded() {
         counts.embedded += 1;
         return None;
+    }
+    if let Some(asset) = returned {
+        let r = &asset.reference;
+        let (index, added) = if let Some(path) = crate::named_locations::portable(r) {
+            files.source(format!("named:{path}"), |_| crate::import::Item { kind: RefKind::Link, src: Src::None,
+                dest: None, hash_named: false, bytes: r.bytes.unwrap_or(0), original_name: None, status: Some("named"),
+                hint: Some(path.to_owned()), font: None, hash_only: Some(asset.file.clone()) })
+        } else { files.found(&asset.file, RefKind::Link, r.bytes) };
+        counts.reconnected += 1;
+        if added { counts.files += 1; if r.path.is_some() { counts.inside.count += 1; counts.inside.bytes += r.bytes.unwrap_or(0); } }
+        return Some(index);
     }
     let name = folio_links::parse_uri(&link.uri).and_then(|uri| uri.file_name().map(str::to_owned)).unwrap_or_else(|| owner.to_owned());
     let idx = match status {

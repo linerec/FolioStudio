@@ -316,6 +316,10 @@ export function TableOptionsDialog({ sel, info, start, edit, close }: { sel: Tab
   );
 }
 
+function validCellInsets(values: (number | null)[]): values is [number, number, number, number] {
+  return values.length === 4 && values.every((value) => value !== null && value >= 0);
+}
+
 /** Table ▸ Cell Options: Text (insets, vertical justification), Strokes and Fills (the selected
  * cells' outer edges as chosen, and their fill), Rows and Columns (height, width). */
 export function CellOptionsDialog({ sel, info, start, edit, close, format, parse }: {
@@ -348,32 +352,36 @@ export function CellOptionsDialog({ sel, info, start, edit, close, format, parse
   const [dWeight, setDWeight] = useState(format(d0.weight ?? 1)), [dType, setDType] = useState(d0.strokeType ?? SOLID);
   const [dColor, setDColor] = useState(d0.color ?? 'Color/Black'), [dTint, setDTint] = useState(String(d0.tint ?? 100));
   const [clip, setClip] = useState(first.clip);
-  const dw = parse(dWeight), dt = Number(dTint);
-  const ins = insets.map(parse), w = parse(weight), t = Number(tint), h = parse(height), cw = parse(width);
-  const ok = ins.every((v) => v !== null && v >= 0) && w !== null && w >= 0 && Number.isFinite(t) && t >= 0 && t <= 100
-    && h !== null && h >= 3 && cw !== null && cw >= 3 && dw !== null && dw >= 0 && Number.isFinite(dt) && dt >= 0 && dt <= 100;
+  const diagonalWeight = parse(dWeight), diagonalTint = Number(dTint);
+  const cellInsets = insets.map(parse), strokeWeight = parse(weight), fillTint = Number(tint);
+  const rowHeight = parse(height), columnWidth = parse(width);
+  const ok = validCellInsets(cellInsets) && strokeWeight !== null && strokeWeight >= 0
+    && Number.isFinite(fillTint) && fillTint >= 0 && fillTint <= 100
+    && rowHeight !== null && rowHeight >= 3 && columnWidth !== null && columnWidth >= 3
+    && diagonalWeight !== null && diagonalWeight >= 0 && Number.isFinite(diagonalTint) && diagonalTint >= 0 && diagonalTint <= 100;
   const setInset = (k: number, text: string) => setInsets((xs) => xs.map((x, j) => (same || j === k ? text : x)));
   const submit = () => {
+    if (!ok) return;
     const cells = selectedCells(sel);
     const out: EditCommand[] = [];
     const change: CellChange = {};
-    if (ins.some((v, k) => Math.abs((v as number) - ins0[k]) > 1e-6)) change.insets = ins as [number, number, number, number];
+    if (cellInsets.some((value, k) => Math.abs(value - ins0[k]) > 1e-6)) change.insets = cellInsets;
     if (vertical !== first.vertical) change.vertical = vertical;
     if (fill !== (first.fill ?? 'Swatch/None')) change.fill = fill;
-    if (Math.abs(t - (first.fillTint ?? 100)) > 1e-6) change.fillTint = t;
+    if (Math.abs(fillTint - (first.fillTint ?? 100)) > 1e-6) change.fillTint = fillTint;
     if (clip !== first.clip) change.clip = clip;
     const diagonal: DiagonalLines = {};
     if (dLeft !== d0.topLeft) diagonal.topLeft = dLeft;
     if (dRight !== d0.topRight) diagonal.topRight = dRight;
     if (front !== d0.inFront) diagonal.inFront = front;
-    if (Math.abs((dw as number) - (d0.weight ?? 1)) > 1e-6) diagonal.weight = dw as number;
+    if (Math.abs(diagonalWeight - (d0.weight ?? 1)) > 1e-6) diagonal.weight = diagonalWeight;
     if (dType !== (d0.strokeType ?? SOLID)) diagonal.strokeType = dType;
     if (dColor !== (d0.color ?? 'Color/Black')) diagonal.color = dColor;
-    if (Math.abs(dt - (d0.tint ?? 100)) > 1e-6) diagonal.tint = dt;
+    if (Math.abs(diagonalTint - (d0.tint ?? 100)) > 1e-6) diagonal.tint = diagonalTint;
     if (Object.keys(diagonal).length) change.diagonal = diagonal;
     if (Object.keys(change).length) out.push({ op: 'setCells', table: sel.table, cells, change });
     // edges: the outer edges of the selection on the chosen sides
-    const strokeChanged = Math.abs((w as number) - (s0.weight ?? 1)) > 1e-6 || color !== (s0.color ?? 'Color/Black');
+    const strokeChanged = Math.abs(strokeWeight - (s0.weight ?? 1)) > 1e-6 || color !== (s0.color ?? 'Color/Black');
     if (tab === 'strokes' || strokeChanged) {
       const picked = sel.info.cells.filter((c) => cells.some((x) => x[0] === c.cell[0] && x[1] === c.cell[1]));
       SIDES.forEach((side) => {
@@ -381,23 +389,23 @@ export function CellOptionsDialog({ sel, info, start, edit, close, format, parse
         const on = picked.filter((c) =>
           side === 'Top' ? c.cell[1] === sel.from[1] : side === 'Bottom' ? c.cell[1] + c.span[1] - 1 === sel.to[1]
             : side === 'Left' ? c.cell[0] === sel.from[0] : c.cell[0] + c.span[0] - 1 === sel.to[0]).map((c) => c.cell);
-        if (on.length) out.push({ op: 'setCells', table: sel.table, cells: on, change: { strokes: { [side]: { weight: w as number, color } } } });
+        if (on.length) out.push({ op: 'setCells', table: sel.table, cells: on, change: { strokes: { [side]: { weight: strokeWeight, color } } } });
       });
       // the inner lines of the picture: the edge under (or right of) every selected cell that is not on the selection's last row (column)
       if (strokeChanged && edges.InnerH) {
         const on = picked.filter((c) => c.cell[1] + c.span[1] - 1 < sel.to[1]).map((c) => c.cell);
-        if (on.length) out.push({ op: 'setCells', table: sel.table, cells: on, change: { strokes: { Bottom: { weight: w as number, color } } } });
+        if (on.length) out.push({ op: 'setCells', table: sel.table, cells: on, change: { strokes: { Bottom: { weight: strokeWeight, color } } } });
       }
       if (strokeChanged && edges.InnerV) {
         const on = picked.filter((c) => c.cell[0] + c.span[0] - 1 < sel.to[0]).map((c) => c.cell);
-        if (on.length) out.push({ op: 'setCells', table: sel.table, cells: on, change: { strokes: { Right: { weight: w as number, color } } } });
+        if (on.length) out.push({ op: 'setCells', table: sel.table, cells: on, change: { strokes: { Right: { weight: strokeWeight, color } } } });
       }
     }
     const rows = range(sel.from[1], sel.to[1]), cols = range(sel.from[0], sel.to[0]);
-    if (exact !== !row0.autoGrow || Math.abs((h as number) - (row0.autoGrow ? (row0.minHeight ?? 3) : (row0.height ?? 3))) > 1e-6) {
-      out.push({ op: 'setRows', table: sel.table, rows, height: h as number, autoGrow: !exact });
+    if (exact !== !row0.autoGrow || Math.abs(rowHeight - (row0.autoGrow ? (row0.minHeight ?? 3) : (row0.height ?? 3))) > 1e-6) {
+      out.push({ op: 'setRows', table: sel.table, rows, height: rowHeight, autoGrow: !exact });
     }
-    if (Math.abs((cw as number) - width0) > 1e-6) out.push({ op: 'setColumns', table: sel.table, columns: cols, width: cw as number });
+    if (Math.abs(columnWidth - width0) > 1e-6) out.push({ op: 'setColumns', table: sel.table, columns: cols, width: columnWidth });
     if (keepNext !== !!row0.keepWithNext || startRow !== (row0.start ?? 'Anywhere')) {
       out.push({ op: 'setRowKeeps', table: sel.table, rows, keep_with_next: keepNext !== !!row0.keepWithNext ? keepNext : undefined, start: startRow !== (row0.start ?? 'Anywhere') ? startRow : undefined });
     }

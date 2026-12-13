@@ -149,6 +149,22 @@ fn table_rows_strokes_and_cell_text() {
 }
 
 #[test]
+fn a_skipped_header_only_table_keeps_its_grid_without_drawing_cells() {
+    let mut t = table(1, 1);
+    t.header_rows = 1;
+    t.skip_first_header = true;
+    let doc = document(vec![text_frame("f", "s", 300.0, 400.0, |_| {})], vec![story("s", vec![table_para(t)])]);
+    let layout = layout_document(&doc, &FontStore::empty());
+    let placed = lines(&layout, "f");
+    assert_eq!(placed.len(), 1);
+    let grid = placed[0].table.as_ref().unwrap();
+    assert_eq!(grid.table, "t");
+    assert!(grid.rows.is_empty());
+    assert!(placed[0].shapes.is_empty());
+    assert!(layout.overset.is_empty());
+}
+
+#[test]
 fn table_between_lines_of_text() {
     let doc = document(
         vec![text_frame("f", "s", 300.0, 400.0, |_| {})],

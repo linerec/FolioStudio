@@ -69,7 +69,7 @@ pub(crate) fn duplicate(w: &mut Work<'_>, kind: &str, group: &String) -> Result<
     let before = at_root && matches!(kind, "paragraph" | "table");
     let indent = indent_before(&t, ix.nodes[g].start).to_owned();
     let edit = if before {
-        let line = t[..ix.nodes[g].start].rfind('\n').map_or(ix.nodes[g].start, |p| p + 1);
+        let line = line_start(&t, ix.nodes[g].start);
         (line..line, format!("{indent}{text}\n"))
     } else {
         let at = ix.nodes[g].end;

@@ -1,5 +1,6 @@
 //! Receive stdin, attached clients and AI events on the same session queue.
 
+mod collaboration;
 mod dialog_jobs;
 mod registered;
 
@@ -27,9 +28,22 @@ pub(super) fn run(context: requests::Context<'_>) {
     read_stdin(requests.clone());
     attach::sync(&requests);
     let mut ai = ai_runtime::Runtime::default();
+    let mut collaboration = None;
     for request in incoming.iter() {
         let (mut req, mcp, ai_files): (Value, bool, Option<bool>) = match request {
             attach::Incoming::Quit => break,
+            attach::Incoming::CollabReplica(job) => {
+                job.finish(|job|collaboration::replica(job,&context));
+                continue;
+            }
+            attach::Incoming::CollabDocument(job) => {
+                job.finish(|job| collaboration::document(job, &context));
+                continue;
+            }
+            attach::Incoming::Collaboration(message) => {
+                send(context.out, message, &[]);
+                continue;
+            }
             attach::Incoming::AiModelList { request, result } => {
                 let answer = ai.model_list_result(&request, result);
                 send(context.out, answer, &[]);
@@ -88,6 +102,13 @@ pub(super) fn run(context: requests::Context<'_>) {
                 }
             }
         }
+        if crate::version_history::COMMANDS.contains(&req["cmd"].as_str().unwrap_or("")) || req.get("previewSession").is_some() || req["createRelease"] == true {
+            if crate::version_history::dispatch_preview(&req, mcp, &context) { continue; }
+            if crate::version_history::dispatch_release(&req, mcp, &context) { continue; }
+            if crate::version_history::dispatch_restore(&req, &context, collaboration.as_ref()) { continue; }
+            if crate::version_history::dispatch(&req, mcp, &context) { continue; }
+        }
+        if collaboration::dispatch(&mut collaboration, &req, mcp, &requests, &context) { continue; }
         let request = requests::Request { id, req, mcp, dialog_values: None, dialog_then: None };
         let Some(request) = registered::dispatch(&context, &requests, &mut ai, request) else {
             continue;

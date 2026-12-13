@@ -79,7 +79,10 @@ fn read_document(w: &Work<'_>) -> Result<Document, EditError> {
         .map_err(|e| EditError::new("xml", e.to_string()))
 }
 
-fn find_style(w: &Work<'_>, id: &str) -> Result<TocStyle, EditError> {
+fn find_style(w: &mut Work<'_>, id: &str) -> Result<TocStyle, EditError> {
+    if id == folio_idml::default_resources::TOC_ID {
+        ops::default_resources::ensure(w, &folio_idml::default_resources::TOC)?;
+    }
     styles::all(w.ed.parts())?
         .into_iter()
         .find(|style| style.id == id)
@@ -197,7 +200,7 @@ fn write_story(
         let runs = entry_runs(doc, &entry);
         let level = entry.options.level;
         let runs = match entry.page {
-            Some(page) => links.entry(w, page, &entry.title, level, true, runs),
+            Some(page) => links.entry(w, page, &entry.title, level, true, runs)?,
             None => runs,
         };
         if let Some(row) = rows

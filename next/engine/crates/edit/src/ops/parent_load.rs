@@ -15,7 +15,7 @@ pub(crate) fn load(w: &mut Work<'_>, parts: &BTreeMap<String, String>) -> Result
         let root = (0..sx.nodes.len()).find(|&j|sx.local(text,j)=="MasterSpread" && sx.attr(text,j,"Self").is_some()).ok_or_else(||EditError::new("xml","missing parent"))?;
         let n = &sx.nodes[root];
         let xml = text[n.start..n.end].to_owned();
-        map.push((sx.attr(text,root,"Self").unwrap().to_owned(),w.new_id()));
+        map.push((sx.attr(text,root,"Self").unwrap().to_owned(),w.new_id()?));
         spreads.push(xml);
     }
     if spreads.is_empty() { return Err(EditError::new("invalid","no parent pages in source")); }
@@ -67,7 +67,7 @@ pub(crate) fn layer_map(w: &mut Work<'_>, dm: &str, ix: &Index, map: &mut Vec<(S
         let tx = Index::scan(&target).map_err(|e|EditError::new("xml",e))?;
         let found = (0..tx.nodes.len()).find(|&j|tx.local(&target,j)=="Layer" && tx.value(&target,j,"Name").as_deref()==Some(&name));
         let id = if let Some(j)=found {tx.attr(&target,j,"Self").unwrap().to_owned()} else {
-            let id = w.new_id();
+            let id = w.new_id()?;
             let mut xml = dm[ix.nodes[i].start..ix.nodes[i].end].to_owned();
             let lx = Index::scan(&xml).map_err(|e|EditError::new("xml",e))?;
             let (range,value)=attr_edit(&lx,&xml,0,"Self",&id);xml.replace_range(range,&value);

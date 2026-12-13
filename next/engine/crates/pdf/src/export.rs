@@ -11,7 +11,7 @@ use crate::output::document::{WriteInput, write_document};
 use crate::pages::plan;
 use crate::registry::FormDef;
 use crate::settings::OutputSettings;
-use crate::{ExportError, ExportOptions, Exported, LinkReport, Preset, flatten, fonts, images, meta};
+use crate::{ExportError, ExportOptions, Exported, LinkReport, Preset, flatten, images, meta};
 use folio_model::layout::DocumentLayout;
 use folio_model::Document;
 use folio_text::FontStore;
@@ -52,15 +52,22 @@ pub fn export(
     if pages.is_empty() {
         return Err(ExportError::NoPages);
     }
-    let export_secs = meta::now_secs();
+    let export_secs = opts.release_time.unwrap_or_else(meta::now_secs);
     let date = meta::xmp_date(export_secs);
     let Content { mut reg, ocgs, mut drawn } =
         content::prepare(source, opts, &output, links, &pages, &date, threads, &mut timings);
 
     let t = Instant::now();
-    let font_ids: Vec<u32> = reg.fonts.entries.values().filter(|e| e.drawn && e.embeddable).map(|e| e.font).collect();
-    let subsets: Vec<Result<fonts::Subset, String>> =
-        parallel(font_ids.len(), threads, |i| fonts::build_subset(&reg.fonts.entries[&font_ids[i]], fonts));
+    let subsets = {
+        let font_ids: Vec<_> = reg.fonts.entries.values()
+            .filter(|entry| entry.drawn && entry.is_embeddable())
+            .map(|entry| entry.font)
+            .collect();
+        parallel(font_ids.len(), threads, |i| {
+            let font = font_ids[i];
+            (font, reg.fonts.build_subset(font, fonts))
+        })
+    };
     timings.insert("fonts".into(), t.elapsed().as_secs_f64() * 1000.0);
     let t = Instant::now();
     let level = opts.compression;
@@ -97,7 +104,6 @@ pub fn export(
         outs: &drawn.outs,
         page_data: &page_data,
         form_data: &form_data,
-        font_ids: &font_ids,
         subsets: &subsets,
         encoded: &mut encoded,
         flat_jobs: &drawn.flat_jobs,

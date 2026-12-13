@@ -60,6 +60,7 @@ export const MENU_SPECS: Record<string, { label: string; keys?: string[] }> = {
   'id.edit.preferences.displayPerformance': { get label() { return t('command.id.edit.preferences.displayPerformance'); } }, // Edit › Preferences › Display Performance...
   'id.edit.preferences.appearanceOfBlack': { get label() { return t('command.id.edit.preferences.appearanceOfBlack'); } }, // Edit › Preferences › Appearance of Black...
   'id.edit.preferences.fileHandling': { get label() { return t('command.id.edit.preferences.fileHandling'); } }, // Edit › Preferences › File Handling...
+  'id.edit.preferences.namedLocations': { get label() { return t('command.id.edit.preferences.namedLocations'); } },
   'id.edit.preferences.clipboardHandling': { get label() { return t('command.id.edit.preferences.clipboardHandling'); } }, // Edit › Preferences › Clipboard Handling...
   'id.layout.pages.duplicateSpread': { get label() { return t('command.id.layout.pages.duplicateSpread'); } }, // Layout › Pages › Duplicate Spread
   'id.layout.pages.hideSpread': { get label() { return t('command.id.layout.pages.hideSpread'); } }, // Layout › Pages › Hide Spread
@@ -881,6 +882,7 @@ export const MAIN_MENUS: MenuDef[] = [
       c('id.file.new.library'),
     ]),
     c('file.newProject'),
+    c('file.newIssue'),
     c('file.open'),
     c('file.openProject'),
     c('file.openInNewWindow'),
@@ -937,6 +939,7 @@ export const MAIN_MENUS: MenuDef[] = [
     c('id.file.printBooklet'),
     S,
     c('file.quit'),
+    S, c('file.collabSpace'),
   ] },
   { get label() { return t('menu.edit'); }, mnemonic: 'E', items: [
     c('edit.undo'),
@@ -990,6 +993,7 @@ export const MAIN_MENUS: MenuDef[] = [
     m('menu.main.edit.preferences', [
       c('edit.preferences'),
       c('pref.language'),
+      c('pref.recovery'),
       c('ai.settings'),
       c('id.edit.preferences.interface'),
       m('menu.interfaceColorTheme', [
@@ -1026,6 +1030,8 @@ export const MAIN_MENUS: MenuDef[] = [
       c('id.edit.preferences.appearanceOfBlack'),
       c('id.edit.preferences.fileHandling'),
       c('id.edit.preferences.clipboardHandling'),
+      c('id.edit.preferences.namedLocations'),
+      m('menu.collaboration', [c('pref.collabServers')]),
     ]),
   ] },
   { get label() { return t('menu.layout'); }, mnemonic: 'L', items: [
@@ -1649,6 +1655,7 @@ export const MAIN_MENUS: MenuDef[] = [
     ]),
     c('panel.pages'),
     c('panel.project'),
+    c('panel.projectAssets'),
     c('panel.ai'),
     c('id.window.properties'),
     c('panel.stroke'),
@@ -1687,6 +1694,7 @@ export const MAIN_MENUS: MenuDef[] = [
     c('help.limits'),
     m('menu.diagnostics', [
       c('help.credentialStoreTest'),
+      c('help.openLogs'),
     ]),
     S,
     c('help.sample'),

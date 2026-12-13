@@ -56,10 +56,16 @@ mod package;
 mod print;
 mod pdf_presets;
 mod project;
+mod asset_actions;
+mod named_locations;
+mod asset_verification;
 mod sep;
 mod text_edit;
 mod registered_queries;
 mod requests;
+mod recovery;
+mod disk_change;
+mod error_log;
 mod render_workers;
 mod request_loop;
 mod view_state;
@@ -91,6 +97,8 @@ mod printing;
 mod glyphs;
 mod glyph_sets;
 mod history_doc;
+mod version_history;
+mod issue;
 mod library;
 mod book;
 mod pdfcomments;
@@ -440,12 +448,16 @@ fn open(id: &Value, path: &str, editable: bool, out: &Out, font_pool: &Fonts, pr
 }
 
 fn load_session(path: &str, editable: bool, font_pool: &Fonts, profiles: &Arc<Profiles>, progress: &dyn Fn(&str, Value)) -> Result<Session, String> {
+    load_with_folio(path, editable, font_pool, profiles, progress, None)
+}
+
+fn load_with_folio(path: &str, editable: bool, font_pool: &Fonts, profiles: &Arc<Profiles>, progress: &dyn Fn(&str, Value), prepared: Option<(project::FolioSession, bool)>) -> Result<Session, String> {
     let started = Instant::now();
     let mut timings = serde_json::Map::new();
     let source_path = folio_links::uri::resolve_native(Path::new(path)).unwrap_or_else(|| PathBuf::from(path));
     let source = source_path.as_path();
     let path = source.to_str().unwrap_or(path);
-    let bytes = std::fs::metadata(source).map_err(|e| format!("cannot read {path}: {e}"))?.len();
+    let bytes = std::fs::metadata(prepared.as_ref().map_or(source, |(f, _)| f.package())).map_err(|e| format!("cannot read {path}: {e}"))?.len();
     let lower = path.to_lowercase();
 
     // A .folio: references resolved in its project, lock taken, then read like IDML.
@@ -454,9 +466,10 @@ fn load_session(path: &str, editable: bool, font_pool: &Fonts, profiles: &Arc<Pr
     let mut doc = if lower.ends_with(".folio") {
         progress("project", json!({"bytes": bytes}));
         let t = Instant::now();
-        let f = project::open_folio(source)?;
+        let (f, restoring) = match prepared { Some(value) => value, None => (project::open_folio(source, None)?, false) };
         // a .folio is edited in place; read-only while another user holds the lock
-        let (doc, state) = edit::start(&f.opened.file, source, f.opened.reader.clone(), Some(&f.opened.manifest))?;
+        let (doc, state) = edit::start(f.package(), source, f.opened.reader.clone(), Some(&f.opened.manifest))?;
+        if restoring { state.lock().unwrap().saved_rev = u64::MAX; }
         edit_state = Some(state);
         timings.insert("resolveMs".into(), json!(f.opened.summary.resolve_ms.round() as u64));
         timings.insert("parseMs".into(), json!((t.elapsed().as_secs_f64() * 1000.0 - f.opened.summary.resolve_ms).max(0.0).round() as u64));
@@ -660,6 +673,7 @@ fn render_pdf(s: &Session, req: &Value, started: &dyn Fn(usize)) -> Result<(foli
         document_dir: s.source_dir.clone(),
         document_name: s.source_name.clone(),
         document_id: pdfcomments::document_id(s),
+        release_time: req["releaseTime"].as_i64(),
         colors: Some(s.colors.clone()),
         ..Default::default()
     };
@@ -679,7 +693,7 @@ fn render_pdf(s: &Session, req: &Value, started: &dyn Fn(usize)) -> Result<(foli
     };
     started(total);
     // an Output Date in the text shows the moment of this output
-    let now = textvars::uses_output_date(&s.doc).then(|| textvars::output_now(s));
+    let now = textvars::uses_output_date(&s.doc).then(|| textvars::output_at(s, req["releaseDate"].as_str()));
     let (doc, layout) = now.as_ref().map_or((&s.doc, &s.layout), |(d, l)| (d, l));
     let exported = folio_pdf::export(doc, layout, &s.fonts, Some((*links).clone()), &opts).map_err(|e| e.to_string())?;
     Ok((exported, total, t.elapsed().as_secs_f64() * 1000.0))
@@ -705,10 +719,13 @@ fn print_command(req: &Value, s: &Session, id: &Value, out: &Out) -> Result<Valu
             let content = s.edit.as_ref().map(|e| {
                 let editor = edit::lock_for_read(e);
                 if let (Some(graphics), Some(rows)) = (&editor.graphics, report["links"].as_array_mut()) {
-                    place::describe_links(graphics, rows);
+                    place::describe_links(s.folio.as_ref().map(|f| &f.opened), graphics, rows);
                 }
                 xlink::content_links(s, &editor)
             }).unwrap_or_default();
+            for word in ["found", "modified", "missing", "embedded", "ambiguous"] {
+                report["summary"][word] = json!(report["links"].as_array().map_or(0, |rows| rows.iter().filter(|r| r["status"] == word).count()));
+            }
             report["contentLinks"] = json!(print::content_link_rows(&content, &s.doc, s.locations()));
             Ok(json!({"type": "links", "report": report}))
         }
@@ -717,6 +734,7 @@ fn print_command(req: &Value, s: &Session, id: &Value, out: &Out) -> Result<Valu
             let mut view = print::preflight_view(&report, s.locations());
             // the database of a data merge source that is not set up on this computer (the snapshot still merges and prints)
             dbmerge::preflight_note(&mut view, s);
+            named_locations::preflight(&mut view, s);
             Ok(json!({"type": "preflight", "report": view}))
         }
         "export" => {
@@ -764,6 +782,7 @@ macro_rules! request_table {
 }
 
 fn main() {
+    error_log::install();
     let out: Out = Arc::new(Mutex::new(std::io::stdout()));
     let session: Arc<Mutex<Option<Arc<Session>>>> = Arc::new(Mutex::new(None));
     let font_pool = Arc::new(Fonts {
@@ -773,6 +792,7 @@ fn main() {
     let profiles = Arc::new(Profiles::start());
     send(&out, json!({"event": "ready", "version": env!("CARGO_PKG_VERSION")}), &[]);
 
+    recovery::start(&session);
     let tx = render_workers::start(&out, &profiles);
     request_loop::run(requests::Context {
         out: &out, session: &session, font_pool: &font_pool, profiles: &profiles, tx: &tx,
@@ -809,10 +829,21 @@ const REQUESTS: &[(&str, RequestRoute)] = request_table! {
     "tableLines" => RequestRoute::Handle(requests::text),
     "documentInfo" => RequestRoute::Handle(requests::inspect),
     "pageItems" => RequestRoute::Handle(requests::inspect),
+    "chatReferenceDraft" => RequestRoute::Handle(requests::chat_draft),
+    "objectLabels" => RequestRoute::Handle(requests::inspect),
     "package" => RequestRoute::Handle(requests::package),
     "packagePlan" => RequestRoute::Handle(requests::package),
     "projectCreate" => RequestRoute::Handle(requests::project),
     "projectInfo" => RequestRoute::Handle(requests::project),
+    "recovery.list" => RequestRoute::Handle(recovery::request),
+    "recovery.restore" => RequestRoute::Handle(recovery::request),
+    "recovery.discard" => RequestRoute::Handle(recovery::request),
+    "recovery.interval" => RequestRoute::Handle(recovery::request),
+    "recovery.setInterval" => RequestRoute::Handle(recovery::request),
+    "projectMergeAssets" => RequestRoute::Handle(asset_actions::handle),
+    "projectNamedLocations" => RequestRoute::Handle(named_locations::handle),
+    "projectAssetTrashCheck" => RequestRoute::Handle(asset_actions::handle),
+    "projectAssets" => RequestRoute::Handle(requests::project_assets),
     "newDocumentFonts" => RequestRoute::Handle(requests::new_document_fonts),
     "documentNew" => RequestRoute::Handle(requests::new_document),
     "importPlan" => RequestRoute::Handle(requests::import),
@@ -837,6 +868,8 @@ const REQUESTS: &[(&str, RequestRoute)] = request_table! {
     "historyNewDocument" => RequestRoute::Handle(requests::save),
     "exportIdml" => RequestRoute::Handle(requests::save),
     "lockOverride" => RequestRoute::Handle(requests::save),
+    "documentDiskState" => RequestRoute::Handle(requests::save),
+    "collab.document.resolveExternal" => RequestRoute::Handle(disk_change::resolve_request),
     "projectStatus" => RequestRoute::Handle(requests::save),
     "close" => RequestRoute::Handle(requests::close),
     "packageCancel" => RequestRoute::Handle(requests::package_cancel),

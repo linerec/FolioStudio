@@ -70,7 +70,7 @@ static APP: Mutex<Value> = Mutex::new(Value::Null);
 /// The requests an app dialog may send when applied: the ones the screen sends for the same dialog. `documentNew` needs the font
 /// store and runs on its own thread, `book` and `library` the colour profiles: they are handed to main.rs (`_appRequest`, [`MAIN_COMMANDS`])
 /// and finished by [`app_finished`].
-pub const APP_COMMANDS: &[&str] = &["userSettings", "projectCreate", "documentNew", "documentPresets", "book", "library", "pdfPresets", "printPresets", "aiSaveConnection", "aiSetSettings"];
+pub const APP_COMMANDS: &[&str] = &["userSettings", "projectCreate", "documentNew", "issue.createFromPrevious", "documentPresets", "book", "library", "pdfPresets", "printPresets", "aiSaveConnection", "aiSetSettings"];
 /// The app requests main.rs runs for an app dialog (one per apply).
 pub const MAIN_COMMANDS: &[&str] = &["documentNew", "book", "library", "aiSaveConnection", "aiSetSettings"];
 /// The requests of the open document a document dialog of `"requests": true` sends instead of edits (Print Booklet: the PDF file, the
@@ -176,6 +176,10 @@ fn app_event(state: &Value, dialog: &Value, result: Option<&Value>) -> Value {
 /// Keeps the fields a dialog ties together in step after `changed` was set.
 fn linked(def: &Value, values: &mut Value, changed: &str) {
     match def["link"].as_str() {
+        Some("issueSource") if changed == "source" => {
+            values["repeatPages"] = json!([]);
+            values["variables"] = json!({});
+        }
         Some("polar") => transform::link_move(values, changed),
         Some("orientation") => page_layout::link_orientation(values, changed),
         Some("uniformScale") => transform::link_scale(values, changed),
@@ -468,6 +472,7 @@ fn run_app(list: &[Value], session: Option<&crate::Session>) -> Result<(Vec<Valu
         let mut reply = match cmd {
             "userSettings" => crate::user_settings::command(request, session).unwrap_or_else(|e| json!({"ok":false,"error":e})),
             "projectCreate" => crate::project::create(request),
+            "issue.createFromPrevious" => crate::issue::run(request, session, false).unwrap_or_else(|e| json!({"ok":false,"error":e})),
             "documentPresets" => crate::document_presets::run(request).unwrap_or_else(|e| json!({"ok":false,"error":e})),
             "pdfPresets" => crate::pdf_presets::handle(request).unwrap_or_else(|| json!({"ok":false,"error":"not a pdfPresets request"})),
             // (a file of print presets read into the list or written from it; the list itself is the dialog's)
@@ -499,6 +504,7 @@ fn preview(def: &Value, state: &Value, session: Option<&crate::Session>) -> Resu
     if spec["needsRows"] == true && rows_short(def, values).is_some() { return Ok(json!({"state": "empty"})); }
     let args = substitute(&spec["args"], values, &state["ids"], &Map::new())?;
     match spec["query"].as_str() {
+        Some("issue.preview") => crate::issue::run(&args, session, true).map_err(Refusal::from),
         Some("mathmlLayout") => crate::mathml::layout(&args).map_err(Refusal::from),
         Some("mixedInkGroupPreview") => mixed_ink::preview(args),
         Some("bookletPlan") => booklet::preview(args, session),

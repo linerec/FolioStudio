@@ -175,6 +175,7 @@ impl NewDocument {
             esc(&self.rgb_profile)
         ));
         dm.push_str("\t<idPkg:Graphic src=\"Resources/Graphic.xml\" />\n\t<idPkg:Fonts src=\"Resources/Fonts.xml\" />\n\t<idPkg:Styles src=\"Resources/Styles.xml\" />\n\t<idPkg:Preferences src=\"Resources/Preferences.xml\" />\n");
+        folio_idml::default_resources::CONDITIONS.write_to(&mut dm);
         dm.push_str(&format!(
             "\t<Layer Self=\"{layer}\" Name=\"{}\" Visible=\"true\" Locked=\"false\" IgnoreWrap=\"false\" ShowGuides=\"true\" LockGuides=\"false\" UI=\"true\" Expendable=\"true\" Printable=\"true\">\n\t\t<Properties>\n\t\t\t<LayerColor type=\"enumeration\">LightBlue</LayerColor>\n\t\t</Properties>\n\t</Layer>\n",
             esc(&self.layer)
@@ -321,6 +322,10 @@ impl NewDocument {
     /// the full style, `next/oracle/newdoc/README.ko.md`).
     /// Graphic frames get InDesign's black 1 pt stroke from `[Normal Graphics Frame]`.
     fn styles(&self) -> String {
+        let mut toc = String::new();
+        let mut traps = String::new();
+        folio_idml::default_resources::TOC.write_to(&mut toc);
+        folio_idml::default_resources::TRAPS.write_to(&mut traps);
         let (family, style) = (esc(&self.font.family), esc(&self.font.style));
         format!(
             r#"{HEAD}<idPkg:Styles {NS}>
@@ -339,7 +344,7 @@ impl NewDocument {
 			</Properties>
 		</ParagraphStyle>
 	</RootParagraphStyleGroup>
-	<RootCellStyleGroup Self="dRootCellStyleGroup">
+{toc}	<RootCellStyleGroup Self="dRootCellStyleGroup">
 		<CellStyle Self="CellStyle/$ID/[None]" AppliedParagraphStyle="ParagraphStyle/$ID/[No paragraph style]" Name="$ID/[None]" />
 	</RootCellStyleGroup>
 	<RootTableStyleGroup Self="dRootTableStyleGroup">
@@ -368,7 +373,7 @@ impl NewDocument {
 			</Properties>
 		</ObjectStyle>
 	</RootObjectStyleGroup>
-</idPkg:Styles>
+{traps}</idPkg:Styles>
 "#
         )
     }
@@ -493,6 +498,7 @@ fn graphic() -> String {
         out.push('\n');
     }
     out.push_str("\t<Swatch Self=\"Swatch/None\" Name=\"None\" ColorEditable=\"false\" ColorRemovable=\"false\" Visible=\"true\" SwatchCreatorID=\"7937\" SwatchColorGroupReference=\"dColorGroupSwatch0\" />\n");
+    folio_idml::default_resources::STROKES.write_to(&mut out);
     out.push_str("</idPkg:Graphic>\n");
     out
 }

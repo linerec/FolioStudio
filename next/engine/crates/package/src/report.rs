@@ -10,6 +10,8 @@ use std::path::Path;
 
 mod instructions;
 mod links;
+mod release;
+pub(super) use release::release;
 pub use instructions::{text, text_file_bytes};
 
 const SEVERITY: [&str; 3] = ["error", "warning", "info"];
@@ -98,7 +100,8 @@ pub fn json(f: &Facts) -> Value {
     let inks = json!({"process": process, "spots": spots, "convertedToProcess": inp.inks.converted, "inkManager": manager, "overprintBlack": doc.print.overprint_black});
 
     // fonts
-    let count = |s: &str| plan.font_rows.iter().filter(|r| r.status == s).count();
+    let mut font_summary = plan.font_counts();
+    font_summary["cjkFontsCopied"] = f.opts.cjk_fonts.into();
     let font_files: Vec<Value> = plan
         .fonts
         .iter()
@@ -106,9 +109,7 @@ pub fn json(f: &Facts) -> Value {
         .map(|(ff, &ok)| json!({"path": ff.copy.dest, "source": ff.copy.source.display().to_string(), "bytes": ff.copy.bytes, "faces": ff.faces, "origin": ff.origin, "copied": ok}))
         .collect();
     let fonts = json!({
-        "summary": {"used": plan.font_rows.len(), "copied": count("copied"), "notCopied": count("notCopied"), "notSelected": count("notSelected"),
-                    "missing": count("missing"), "substituted": count("substituted"), "files": plan.fonts.len(),
-                    "cjkFontsCopied": f.opts.cjk_fonts},
+        "summary": font_summary,
         "rows": plan.font_rows,
         "files": font_files,
         "placedNotEmbedded": plan.placed_fonts,

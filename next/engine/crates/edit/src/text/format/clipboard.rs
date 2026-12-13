@@ -45,10 +45,11 @@ pub(crate) fn copy(
     let (part, ix, i, _) = locate(w, id)?;
     let t = w.text(&part)?;
     // a story with change records is copied as the text a reader sees (deleted text is not copied)
-    let mut s = if t.contains("<Change ") { super::changes::visible(Story::read_mode(t, &ix, i, true)?)? } else { Story::read(t, &ix, i)? };
+    let mut s = if t.contains("<Change") { super::changes::visible(Story::read_mode(t, &ix, i, true)?)? } else { Story::read(t, &ix, i)? };
     validate(&s, start, end)?;
     s.atoms = s.atoms[start..end].to_vec();
     s.trailing = None;
+    for style in &mut s.characters { style.path.clear(); }
     if s.atoms
         .iter()
         .any(|a| !a.content && a.ch != '\r' || a.raw.starts_with("<?"))
@@ -86,6 +87,7 @@ pub(crate) fn paste(
     let (part, ix, i, id) = locate(w, id)?;
     let mut s = Story::read(w.text(&part)?, &ix, i)?;
     validate(&s, at, at)?;
+    let path = s.insertion_path(at);
     let (dest, _) = inherit(&s, at);
     if at == s.atoms.len() {
         s.trailing = None;
@@ -141,7 +143,8 @@ pub(crate) fn paste(
             }
             let base = catalog.character(&style_attrs(&para), &ca)?;
             normalize(&mut ca, &base);
-            let chr = make_style(&source.characters[a.c], &ca);
+            let mut chr = make_style(&source.characters[a.c], &ca);
+            chr.path = path.clone();
             let pair = (s.paragraphs.len(), s.characters.len());
             s.paragraphs.push(para);
             s.characters.push(chr);

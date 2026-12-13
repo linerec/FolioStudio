@@ -3,8 +3,8 @@
 use super::{Source, workers::parallel};
 use crate::colors::Resolver;
 use crate::output::document::{LayerGroup, layer_groups};
-use crate::pages::content::{DrawnPages, MarkGlyphs, PageDrawInput, draw_pages};
-use crate::pages::{OutPage, page_info_text, simple_shape};
+use crate::pages::content::{DrawnPages, PageDrawInput, draw_pages};
+use crate::pages::{OutPage, page_info::PageInfo};
 use crate::registry::Registry;
 use crate::settings::OutputSettings;
 use crate::{ExportOptions, LinkReport, fonts, graphics, spotconv};
@@ -28,24 +28,14 @@ pub(super) fn prepare<'d>(
     timings: &mut BTreeMap<String, f64>,
 ) -> Content<'d> {
     let Source { doc, layout, fonts } = source;
-    // Page information glyphs.
-    let info_font = if opts.marks.page_info { fonts.latin_fallback() } else { None };
-    let stamp = format!("{}  {} UTC", &date[..10], &date[11..16]);
-    let info_glyphs: Vec<MarkGlyphs> = pages
-        .iter()
-        .map(|p| {
-            let (l, r) = page_info_text(opts, p, &stamp);
-            info_font.map(|f| (simple_shape(fonts, f, &l), simple_shape(fonts, f, &r))).unwrap_or_default()
-        })
-        .collect();
-    let extra: Vec<(u32, u16)> =
-        info_font.map(|f| info_glyphs.iter().flat_map(|(a, b)| a.iter().chain(b)).map(|(g, _)| (f, *g)).collect()).unwrap_or_default();
+    let page_info = PageInfo::prepare(fonts, opts, pages, date);
+    let page_glyphs = page_info.iter().flat_map(PageInfo::subset_glyphs);
 
     let t = Instant::now();
-    let mut font_reg = fonts::FontRegistry::prepare(layout, fonts, &extra);
+    let mut font_reg = fonts::FontRegistry::prepare(layout, fonts, page_glyphs);
     let ids = font_reg.embeddable();
-    let files = parallel(ids.len(), threads, |i| fonts::subset_file(&font_reg.entries[&ids[i]], fonts));
-    font_reg.take_files(files);
+    let files = parallel(ids.len(), threads, |i| font_reg.subset_file(ids[i], fonts));
+    font_reg.take_files(ids.into_iter().zip(files));
     timings.insert("subset".into(), t.elapsed().as_secs_f64() * 1000.0);
     let t = Instant::now();
     let resolver = match (&output.colors, output.cmyk_only) {
@@ -65,7 +55,7 @@ pub(super) fn prepare<'d>(
     // Phase 1: page content in document order.
     let drawn = draw_pages(
         &mut reg,
-        PageDrawInput { doc, layout, fonts, opts, pages, flattening: output.flattening, info_font, info_glyphs: &info_glyphs },
+        PageDrawInput { doc, layout, fonts, opts, pages, flattening: output.flattening, page_info: page_info.as_ref() },
     );
     timings.insert("content".into(), t.elapsed().as_secs_f64() * 1000.0);
     reg.graphics.release_sources();

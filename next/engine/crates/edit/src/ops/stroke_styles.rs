@@ -1,6 +1,7 @@
 use super::*;
 use folio_model::stroke_styles::Definition;
-use super::swatches::{scan, self_of, insert, rereference};
+use super::swatches::{scan, self_of, rereference};
+use folio_idml::default_resources::STROKES;
 const GRAPHIC:&str="Resources/Graphic.xml";
 
 pub(crate) fn save(w:&mut Work<'_>, p:&Definition)->Result<(),EditError>{
@@ -13,6 +14,7 @@ pub(crate) fn save(w:&mut Work<'_>, p:&Definition)->Result<(),EditError>{
         || !["ButtEndCap","RoundEndCap","ProjectingEndCap"].contains(&p.cap.as_str()) {
         return Err(EditError::new("invalid","invalid stroke style values"));
     }
+    default_resources::ensure(w, &STROKES)?;
     let id=self_of(&p.kind,&p.name);
     let (t,ix)=scan(w,GRAPHIC)?;
     if (0..ix.nodes.len()).any(|i|ix.value(&t,i,"Name").as_deref()==Some(&p.name) && ix.attr(&t,i,"Self")!=Some(p.id.as_str())) {
@@ -27,11 +29,6 @@ pub(crate) fn save(w:&mut Work<'_>, p:&Definition)->Result<(),EditError>{
         if p.kind=="DashedStrokeStyle"{edits.push(attr_edit(&ix,&t,i,"EndCap",&p.cap));}
         w.splice(GRAPHIC,edits)?;
         if p.id!=id{
-            let (t,ix)=scan(w,GRAPHIC)?;
-            let i=ix.by_self(&t,&id).unwrap();
-            let element=t[ix.nodes[i].start..ix.nodes[i].end].to_owned();
-            w.splice(GRAPHIC,vec![(element_span(&ix,&t,i),String::new())])?;
-            insert(w,&p.kind,&id,&element,"StrokeStyle")?;
             rereference(w,&p.id,&id)?;
         }
     }else{
@@ -40,13 +37,19 @@ pub(crate) fn save(w:&mut Work<'_>, p:&Definition)->Result<(),EditError>{
         if p.kind!="StripedStrokeStyle"{e.push_str(&format!(" StrokeCornerAdjustment=\"{}\"",p.adjustment));}
         if p.kind=="DashedStrokeStyle"{e.push_str(&format!(" EndCap=\"{}\"",p.cap));}
         e.push_str(" />");
-        insert(w,&p.kind,&id,&e,"StrokeStyle")?;
+        // Custom styles follow the built-ins in creation order.
+        let at = ix.children(0).iter().rev().find(|&&i| {
+            let tag = ix.local(&t, i);
+            tag == "StrokeStyle" || STROKES.before.contains(&tag)
+        }).map(|&i| ix.nodes[i].end).ok_or_else(|| EditError::new("xml", "missing stroke resources"))?;
+        w.splice(GRAPHIC, vec![(at..at, format!("\n\t{e}"))])?;
     }
     w.created.push(id);
     Ok(())
 }
 
 pub(crate) fn delete(w:&mut Work<'_>,id:&str)->Result<(),EditError>{
+    default_resources::ensure(w, &STROKES)?;
     let(t,ix)=scan(w,GRAPHIC)?;
     let i=ix.by_self(&t,id).ok_or_else(||EditError::new("notFound","stroke style missing"))?;
     if !["DashedStrokeStyle","DottedStrokeStyle","StripedStrokeStyle"].contains(&ix.local(&t,i)){return Err(EditError::new("locked","built-in style"));}

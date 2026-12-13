@@ -10,6 +10,9 @@ use folio_model::{
 };
 use folio_text::{DocumentFrames, FontStore, layout_document, layout_story};
 
+#[path = "support/measured_font.rs"]
+mod measured_font;
+
 const EPS: f64 = 1e-6;
 
 fn rect_path(w: f64, h: f64) -> Vec<SubPath> {
@@ -662,6 +665,47 @@ fn hyphen_at_column_end_with_and_without_a_following_column() {
             }
             assert_eq!(placed, expected, "columns={columns}, across={across}");
             assert_eq!(layout.overset.is_empty(), columns == 2);
+        }
+    }
+}
+
+#[test]
+fn single_line_composer_hyphens_at_overset_and_column_breaks() {
+    let fonts = measured_font::system_fonts();
+    let Some((_, true)) = measured_font::regular(&fonts, &[], "Arial", "Version 7.07") else { return };
+    // InDesign 2025, Arial Regular 10/12 pt. Off and on gave the same positions in these frames.
+    for (text, measure, zone, first, second) in [
+        ("aa bb-cc dd", 24.0, 36.0, 3, 6),
+        ("aaaaaa aa publication dd", 43.0, 0.0, 7, 15),
+    ] {
+        for columns in [1, 2] {
+            for across in [false, true] {
+                let width = measure * columns as f64 + 12.0 * (columns - 1) as f64;
+                let frame = text_frame("f", "s", width, 22.0, |t| {
+                    t.columns = columns;
+                    t.first_baseline = FirstBaseline::Fixed;
+                    t.min_first_baseline_offset = 8.0;
+                });
+                let mut p = para(text, 10.0);
+                p.attrs.composer = "HL Single".into();
+                p.attrs.hyphenation = true;
+                p.attrs.hyphenate_across_columns = across;
+                p.attrs.hyphenation_zone = zone;
+                let attrs = &mut p.runs[0].attrs;
+                attrs.font_family = "Arial".into();
+                attrs.font_style = "Regular".into();
+                attrs.leading = Leading::Fixed(12.0);
+                attrs.language = "English: USA".into();
+                let doc = document(vec![frame], vec![story("s", vec![p])]);
+                let layout = layout_document(&doc, &fonts);
+                let placed: Vec<_> = lines(&layout, "f").iter().map(|l| (l.start, l.end, l.left)).collect();
+                let mut expected = vec![(0, first, 0.0), (first, second, 0.0)];
+                if columns == 2 {
+                    expected.push((second, text.len(), measure + 12.0));
+                }
+                assert_eq!(placed, expected, "{text:?} columns={columns}, across={across}");
+                assert_eq!(layout.overset.is_empty(), columns == 2);
+            }
         }
     }
 }

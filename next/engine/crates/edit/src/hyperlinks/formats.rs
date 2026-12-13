@@ -26,7 +26,7 @@ pub(crate) fn save(w: &mut Work<'_>, format: &CrossReferenceFormat, locations: &
     if let Some(old)=previous
         && old.blocks==f.blocks && old.character_style==f.character_style { return set_attr(w,&f.id,"Name",&f.name); }
     if f.id.is_empty() {
-        f.id=w.new_id();
+        f.id=w.new_id()?;
         let ix=w.index("designmap.xml")?;let t=w.text("designmap.xml")?;
         let root=ix.roots().next().ok_or_else(||invalid("missing document"))?;
         let at=ix.children(root).iter().rev().find(|&&i|ix.local(t,i)=="CrossReferenceFormat").map(|&i|ix.nodes[i].end).unwrap_or(ix.nodes[root].close_start);

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { PageBadge, AssignButton } from '../features/collab/Overview';
 import type { DocumentSummary, EditCommand, EditResult, PageInfo } from '../engine';
 import type { DocumentInfo } from '../inspect';
 import { tr } from '../i18n';
@@ -227,7 +228,7 @@ export function PagesPanel({ctx}:{ctx:PanelCtx}) {
       <span className="p-foot-text">{tr('{0}페이지, {1}펼침면',{0:doc.pages.length,1:rows.length})}</span>
       <button className="p-foot-btn" disabled={!ctx.editable} title={tr('문서 설정…')} onClick={()=>actions.open('setup')}><Icon name="pages" size={15}/></button>
       <button className="p-foot-btn" disabled={!ctx.editable} title={tr('페이지 삽입…')} onClick={()=>actions.open('insert')}><Icon name="newPage" size={15}/></button>
-      <button className="p-foot-btn" disabled={!ctx.editable||actions.ids.length===doc.pages.length} title={tr('선택한 페이지 삭제')} onClick={()=>actions.open('delete')}><Icon name="trash" size={15}/></button>
+      <AssignButton page={actions.ids[0]}/><button className="p-foot-btn" disabled={!ctx.editable||actions.ids.length===doc.pages.length} title={tr('선택한 페이지 삭제')} onClick={()=>actions.open('delete')}><Icon name="trash" size={15}/></button>
     </div>
   </div>;
 }
@@ -256,7 +257,7 @@ function PageThumb({page,size,rev,prefix,label,section,onSectionMenu,selected,dr
     io.observe(el);return()=>{active=false;io.disconnect();};
   },[page.id,page.index,scale,rev]);
   return <button {...events} className={`pp-page${selected?' on':''}${drop?' pp-drop':''}`} draggable={editable} data-page-id={page.id} title={tr('{0}페이지 (두 번 눌러 이동)',{0:page.name})}>
-    <canvas ref={ref} style={{width:Math.round(page.width*scale),height:size}}/>{section!==undefined&&<i className="pp-section" title={section||tr('구역 시작 (오른쪽 단추: 구역 메뉴)')} onContextMenu={onSectionMenu}/>}{prefix&&<i className="pp-prefix">{prefix}</i>}{label&&<i className="pp-label" style={{background:label}}/>}
+    <PageBadge page={page.id}/><canvas ref={ref} style={{width:Math.round(page.width*scale),height:size}}/>{section!==undefined&&<i className="pp-section" title={section||tr('구역 시작 (오른쪽 단추: 구역 메뉴)')} onContextMenu={onSectionMenu}/>}{prefix&&<i className="pp-prefix">{prefix}</i>}{label&&<i className="pp-label" style={{background:label}}/>}
   </button>;
 }
 

@@ -4,6 +4,7 @@ use crate::xml::Index;
 use std::collections::BTreeSet;
 use std::ops::Range;
 
+#[derive(Clone)]
 pub(crate) struct Cached {
     pub rev: u64,
     pub index: Index,

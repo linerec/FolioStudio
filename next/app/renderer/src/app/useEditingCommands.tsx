@@ -1,3 +1,5 @@
+import { confirmParticipantEdit } from '../features/collab/Presence';
+import { chooseLocations } from '../features/projectassets/chooseLocation';
 import { useViewCommands } from './useViewCommands';
 import { useDocumentCommands } from './useDocumentCommands';
 import { useAppState } from './useAppState';
@@ -32,6 +34,8 @@ export function useEditingCommands(state: ReturnType<typeof useAppState>, docume
     go,
   } = viewCommands;
   // --- editing (folio-edit: the same changes InDesign makes, next/oracle) --------------
+  const documentPath = useRef(doc?.path);
+  documentPath.current = doc?.path;
   const selectionRef = useRef(selection);
   selectionRef.current = selection;
   const checkTimer = useRef(0);
@@ -68,8 +72,9 @@ export function useEditingCommands(state: ReturnType<typeof useAppState>, docume
   // what an attached LLM client (folio-mcp --attach) changed in this engine session is drawn at once, as after the screen's own edit
   useEffect(() => window.folio.onEvent((event) => {
     if (event.event !== 'external-edit' || !doc || event.path !== doc.path) return;
-    const r = (event.detail as { edit: EditResult }).edit;
+    const { edit: r, source } = event.detail as { edit: EditResult; source?: string };
     afterEdit(r);
+    if (source === 'collab') return;
     flash(tr('LLM 이 문서를 바꿨습니다: {0}', { 0: r.label }));
   }), [afterEdit, flash, doc?.path]);
 
@@ -85,11 +90,17 @@ export function useEditingCommands(state: ReturnType<typeof useAppState>, docume
   }, []);
   const runEdit = useCallback(async (label: string, commands: EditCommand[], extra?: Record<string, unknown>): Promise<EditResult | null> => {
     if (!editable || !commands.length) return null;
+    if (!confirmParticipantEdit(commands,selectionRef.current.map(s=>s.id))) return null;
     if (divertEdits.current && previewSessionRef.current) {
       previewSessionRef.current.apply(label, authored(commands, String(settingsRef.current.preferences?.['app.userName'] || 'Unknown User Name')) as unknown as Record<string, unknown>[]);
       return null;
     }
     try {
+      if (project && commands.some(c => c.op === 'placeGraphic' || c.op === 'relinkGraphic')) {
+        const chosen = await chooseLocations(project.info.root, commands);
+        if (!chosen || documentPath.current !== doc?.path) return null;
+        commands = chosen;
+      }
       // a new selection since the last edit starts a new Transform Sequence Again sequence (engine: Editor::selection_changed)
       const changed = selectionStale.current;
       selectionStale.current = false;
@@ -110,7 +121,7 @@ export function useEditingCommands(state: ReturnType<typeof useAppState>, docume
       flash((e as { code?: string }).code === 'unsupported' ? tr('{0}: 지원하지 않는 작업이라 거절했고 문서는 바뀌지 않았습니다. ({1})', { 0: label, 1: engineText(msg) }) : `${label}: ${engineText(msg)}`);
       return null;
     }
-  }, [editable, afterEdit, flash, current, go]);
+  }, [editable, afterEdit, flash, current, go, project?.info.root, doc?.path]);
 
   // File ▸ Import PDF Comments…: pick a project PDF, store its comments in the document, open the PDF Comments panel
   const pdfImport = usePdfCommentsImport({ state: pdfComments, editable, projectRoot: project?.info.root, apply: afterEdit, flash, showPanel: () => dock.show('pdfComments', false) });

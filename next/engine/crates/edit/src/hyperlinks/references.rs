@@ -21,7 +21,7 @@ pub(crate) fn insert_reference(w: &mut Work<'_>,story: &str,at: &usize,target_st
     };
     // the character before the insertion point (none at a paragraph's start): the quotes of the format follow it
     let prev=if *at==0 {None} else {let (p,_,_)=w.find(story)?;crate::text::contents(w.text(&p)?,story).ok().and_then(|t|t.chars().nth(*at-1)).filter(|&c|c!='\r')};
-    let pieces=render::render_after(w,&dest,&fmt,locations,prev)?;let source=w.new_id();let source_name=source_name(w)?;
+    let pieces=render::render_after(w,&dest,&fmt,locations,prev)?;let source=w.new_id()?;let source_name=source_name(w)?;
     let open=format!("<CrossReferenceSource Self=\"{source}\" AppliedFormat=\"{}\" Name=\"{source_name}\" Hidden=\"false\" AppliedCharacterStyle=\"n\">",esc(&fmt.id));
     let close="</CrossReferenceSource>";
     if let Some(value)=render::only_text(&pieces) {
@@ -35,8 +35,8 @@ pub(crate) fn insert_reference(w: &mut Work<'_>,story: &str,at: &usize,target_st
                 format!("<CharacterStyleRange AppliedCharacterStyle=\"{}\">{open}<Content>{}</Content>{close}</CharacterStyleRange>",esc(style),esc(text))
             }else if let Some((page,style))=render::only_page(&pieces) {
                 let wrapper=format!("<CharacterStyleRange AppliedCharacterStyle=\"{}\" PageNumberType=\"TextVariable\">",esc(style));
-                format!("{wrapper}{open}{}{close}</CharacterStyleRange>",render::instance_xml(w,None,page))
-            }else{format!("{}{open}{}{close}",render::empty_leading_range(&pieces),render::runs(w,&pieces,&mut Vec::new()))})
+                format!("{wrapper}{open}{}{close}</CharacterStyleRange>",render::instance_xml(w,None,page)?)
+            }else{format!("{}{open}{}{close}",render::empty_leading_range(&pieces),render::runs(w,&pieces,&mut Vec::new())?)})
         })?;
     }
     add_link(w,name,&source,&dest.id,k)?;Ok(())

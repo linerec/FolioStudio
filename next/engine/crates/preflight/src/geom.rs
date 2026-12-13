@@ -50,6 +50,16 @@ pub struct Placed<'d> {
 }
 
 impl Placed<'_> {
+    /// Give lines and points a small extent when identifying their page.
+    pub(crate) fn page_bounds(&self) -> Option<Rect> {
+        self.visual.or(self.bounds).map(|r| Rect {
+            left: r.left.min(r.right - 0.01),
+            top: r.top.min(r.bottom - 0.01),
+            right: r.right.max(r.left + 0.01),
+            bottom: r.bottom.max(r.top + 0.01),
+        })
+    }
+
     /// Ends up in print output.
     pub fn prints(&self) -> bool {
         self.visible && !self.nonprinting && self.layer_prints
@@ -186,13 +196,7 @@ impl<'d> Doc<'d> {
         for (z, p) in items.iter_mut().enumerate() {
             p.z = z;
             let pages = &d.spreads[p.spread].pages;
-            // Lines and points have no area: give them a hair of width to find their page.
-            let r = p.visual.or(p.bounds).map(|r| Rect {
-                left: r.left.min(r.right - 0.01),
-                top: r.top.min(r.bottom - 0.01),
-                right: r.right.max(r.left + 0.01),
-                bottom: r.bottom.max(r.top + 0.01),
-            });
+            let r = p.page_bounds();
             // Most overlap; on a tie (spread-wide items) the first page, as InDesign does.
             p.page = r.and_then(|r| {
                 let mut best: Option<(f64, usize)> = None;

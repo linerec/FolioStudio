@@ -16,7 +16,7 @@ pub(in crate::ops) fn insert_table(w: &mut Work<'_>, story: &str, at: Option<usi
         Some(a) => a,
         None => crate::text::contents_len(w, story)?,
     };
-    let uid = w.new_id();
+    let uid = w.new_id()?;
     let id = format!("{story}i{}", &uid[1..]);
     let (part, ix, i) = w.find(story)?;
     let t = w.text(&part)?.to_owned();
@@ -97,7 +97,7 @@ pub(in crate::ops) fn convert_to_table(w: &mut Work<'_>, story: &str, start: usi
         return Err(EditError::new("invalid", "no text to make a table of"));
     }
     let width = story_column_width(w, story)?;
-    let uid = w.new_id();
+    let uid = w.new_id()?;
     let id = format!("{story}i{}", &uid[1..]);
     let (part, ix, i) = w.find(story)?;
     let t = w.text(&part)?.to_owned();

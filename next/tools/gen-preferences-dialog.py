@@ -296,6 +296,7 @@ def build():
                            ('preservePdfClipboardAtQuit', '종료 후 PDF 클립보드 유지', False), ('showPasteOptions', '붙이기 옵션 표시', True)]:
         check('clipboardPreferences.' + key, label, on)
 
+    tab('namedLocations', '이름 붙인 위치')
     names = ui_colors()
     app_colors = [{'value': re.sub(r'([a-z])([A-Z])', r'\1_\2', v).upper(), 'label': l} for v, l in names]
     view_colors = [{'value': '*custom', 'label': '사용자 지정', 'current': True}] + [{'value': v, 'label': l} for v, l in names]

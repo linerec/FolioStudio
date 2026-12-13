@@ -20,6 +20,7 @@ fn prepared<'a>(source: &'a Path, doc: &'a Document, fonts: &'a FontStore, links
     Prepared {
         source, kind: "idml", source_sha256: "test", source_bytes: 0, idml: source,
         reader_dir: None, reader_result: None, doc, fonts, links,
+        allow_named_locations: true,
         resolve_uri: &|_| panic!("no file URIs"),
     }
 }
@@ -129,5 +130,44 @@ fn kept_collection_report_matches_the_saved_reference() {
         assert_eq!(row["file"], path.as_str());
     }
     assert_eq!(out.report["renamed"], json!([]));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn deduplicated_collection_reports_the_existing_file_for_both_faces() {
+    let Some(font) = cambria_collection() else { return };
+    let (dir, project, source) = project_with_source("<Document/>");
+    let input = dir.join("input");
+    std::fs::create_dir(&input).unwrap();
+    std::fs::copy(&font, input.join("incoming.ttc")).unwrap();
+    let existing = RelPath::parse("fonts/existing.ttc").unwrap();
+    std::fs::create_dir_all(project.root.join("fonts")).unwrap();
+    std::fs::copy(font, existing.on_disk(&project.root)).unwrap();
+    let fonts = FontStore::from_dirs(&[(input, FontSource::Extra)]);
+    let doc = Document {
+        fonts_used: ["Cambria", "Cambria Math"].map(|family| (family.into(), "Regular".into())).into(),
+        ..Default::default()
+    };
+    let links = LinkReport::default();
+    let prepared = prepared(&source, &doc, &fonts, &links);
+    let plan = plan(&project, &RelPath::parse("test.folio").unwrap(), &prepared);
+    assert_eq!(plan.copy.count, 1);
+    assert_eq!(plan.fonts.iter().map(|row| row.file.as_deref()).collect::<Vec<_>>(),
+               [Some("fonts/incoming.ttc"); 2]);
+
+    let out = run(&project, &prepared, &plan, json!({}), &false.into(), &|_| {}).unwrap();
+    assert_eq!((out.deduplicated, out.files_written), (1, 0));
+    assert!(!project.root.join("fonts/incoming.ttc").exists());
+    let (manifest, _) = crate::format::read_manifest(&out.path).unwrap();
+    assert_eq!(manifest.references.len(), 1);
+    assert_eq!(manifest.references[0].path.as_ref(), Some(&existing));
+    let bytes = crate::format::read_part(&out.path, crate::format::REPORT_PART).unwrap().unwrap();
+    let saved: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(out.report, saved);
+    let rows = saved["fonts"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    for row in rows {
+        assert_eq!(row["file"], existing.as_str());
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }

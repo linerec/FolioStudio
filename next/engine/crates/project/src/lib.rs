@@ -20,6 +20,7 @@
 //! Layers: this crate owns the rules and the file formats; the engine (`folio-engine`) runs
 //! the INDD reader, builds the model and calls [`import`], [`open`] and [`export`].
 
+pub mod assets;
 pub mod atomic;
 pub mod conflicts;
 pub mod docfind;
@@ -31,6 +32,7 @@ pub mod import;
 pub mod limits;
 pub mod lock;
 pub mod manifest;
+pub mod named_locations;
 pub mod newdoc;
 pub mod newfile;
 pub mod open;

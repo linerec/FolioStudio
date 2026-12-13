@@ -70,74 +70,80 @@ pub(crate) fn info(
         changes::visible(super::query::read(original, &ix, i, true)?)?
     };
     validate(&s, start, end)?;
-    let mut rows = Vec::new();
-    let positions: Vec<_> = if start == end {
-        vec![inherit(&s, start)]
-    } else {
-        s.atoms[start..end].iter().map(|a| (a.p, a.c)).collect()
+    let mut rows = s.atoms[start..end]
+        .chunk_by(|a, b| (a.p, a.c) == (b.p, b.c))
+        .map(|run| {
+            let first = &run[0];
+            format_row(&catalog, &s.paragraphs[first.p], &s.characters[first.c])
+        });
+    let Some(first) = rows.next() else {
+        let (p, c) = inherit(&s, start);
+        let character = caret_character(w, &id, start, &s.characters[c]);
+        return format_row(&catalog, &s.paragraphs[p], character).map(Value::Object);
     };
-    for (p, c) in positions {
-        let pa = style_attrs(&s.paragraphs[p]);
-        let cs = if start == end {
-            caret_character(w, &id, start, &s.characters[c])
-        } else {
-            &s.characters[c]
-        };
-        let ca = style_attrs(cs);
-        let mut resolved = catalog.character(&pa, &ca)?;
-        resolved.extend(ca.clone());
-        let mut row = serde_json::Map::new();
-        row.insert(
-            "kerningManual".into(),
-            Value::Bool(resolved.contains_key("KerningValue")),
-        );
-        resolved
-            .entry("KerningValue".into())
-            .or_insert_with(|| attr("0"));
-        for p in folio_idml::character_lines::PROPERTIES {
-            resolved.entry(p.xml.into()).or_insert_with(|| attr(p.default()));
-        }
-        for p in folio_idml::opentype::PROPERTIES {
-            resolved.entry(p.xml.into()).or_insert_with(|| attr(p.default));
-        }
-        resolved.entry("Composer".into()).or_insert_with(|| attr(folio_idml::parcomp::DEFAULT));
-        for p in folio_idml::listprops::PROPERTIES {
-            resolved.entry(p.xml.into()).or_insert_with(|| attr(p.default));
-        }
-        for k in controls() {
-            let xml = control_key(k);
-            row.insert(k.into(), api_value(k, val(&resolved, &xml)));
-        }
-        for (api, xml) in paint::KEYS { row.insert(api.into(), api_value(api, val(&resolved, xml))); }
-        let sets = row.get("otfStylisticSets").and_then(Value::as_u64).unwrap_or(0);
-        for n in 1..=20 { row.insert(format!("otfStylisticSet{n}"), Value::Bool(sets & (1 << n) != 0)); }
-        row.insert(
-            "paragraphStyle".into(),
-            Value::String(val(&pa, "AppliedParagraphStyle").into()),
-        );
-        row.insert(
-            "characterStyle".into(),
-            Value::String(val(&ca, "AppliedCharacterStyle").into()),
-        );
-        row.insert(
-            "paragraphOverride".into(),
-            Value::Bool(ranges::has_override(&pa, "AppliedParagraphStyle")),
-        );
-        row.insert(
-            "characterOverride".into(),
-            Value::Bool(ranges::has_override(&ca, "AppliedCharacterStyle")),
-        );
-        rows.push(row);
-    }
-    let mut mixed = rows.first().cloned().unwrap_or_default();
-    for row in &rows[1..] {
-        for (k, v) in &mut mixed {
-            if row.get(k) != Some(v) {
-                *v = Value::Null;
+    let mut common = first?;
+    for row in rows {
+        let row = row?;
+        for (key, value) in &mut common {
+            if row.get(key) != Some(value) {
+                *value = Value::Null;
             }
         }
     }
-    Ok(Value::Object(mixed))
+    Ok(Value::Object(common))
+}
+
+fn format_row(
+    catalog: &Catalog,
+    paragraph: &Style,
+    character: &Style,
+) -> Result<serde_json::Map<String, Value>, EditError> {
+    let pa = style_attrs(paragraph);
+    let ca = style_attrs(character);
+    let mut resolved = catalog.character(&pa, &ca)?;
+    resolved.extend(ca.clone());
+    let mut row = serde_json::Map::new();
+    row.insert(
+        "kerningManual".into(),
+        Value::Bool(resolved.contains_key("KerningValue")),
+    );
+    resolved
+        .entry("KerningValue".into())
+        .or_insert_with(|| attr("0"));
+    for p in folio_idml::character_lines::PROPERTIES {
+        resolved.entry(p.xml.into()).or_insert_with(|| attr(p.default()));
+    }
+    for p in folio_idml::opentype::PROPERTIES {
+        resolved.entry(p.xml.into()).or_insert_with(|| attr(p.default));
+    }
+    resolved.entry("Composer".into()).or_insert_with(|| attr(folio_idml::parcomp::DEFAULT));
+    for p in folio_idml::listprops::PROPERTIES {
+        resolved.entry(p.xml.into()).or_insert_with(|| attr(p.default));
+    }
+    for k in controls() {
+        let xml = control_key(k);
+        row.insert(k.into(), api_value(k, val(&resolved, &xml)));
+    }
+    for (api, xml) in paint::KEYS { row.insert(api.into(), api_value(api, val(&resolved, xml))); }
+    let sets = row.get("otfStylisticSets").and_then(Value::as_u64).unwrap_or(0);
+    for n in 1..=20 { row.insert(format!("otfStylisticSet{n}"), Value::Bool(sets & (1 << n) != 0)); }
+    row.insert(
+        "paragraphStyle".into(),
+        Value::String(val(&pa, "AppliedParagraphStyle").into()),
+    );
+    row.insert(
+        "characterStyle".into(),
+        Value::String(val(&ca, "AppliedCharacterStyle").into()),
+    );
+    row.insert(
+        "paragraphOverride".into(),
+        Value::Bool(ranges::has_override(&pa, "AppliedParagraphStyle")),
+    );
+    row.insert(
+        "characterOverride".into(),
+        Value::Bool(ranges::has_override(&ca, "AppliedCharacterStyle")),
+    );
+    Ok(row)
 }
 
 impl crate::Editor {

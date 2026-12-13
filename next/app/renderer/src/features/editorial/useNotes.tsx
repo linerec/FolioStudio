@@ -20,14 +20,16 @@ export function useNotes(ctx:Context) {
   const story=ctx.selection?.story??active?.story;
   const pick=(row:typeof rows[number])=>{setPicked(row);ctx.show();ctx.reveal({story:row.story,start:row.note.at,end:row.note.at+1});};
   const run=(label:string,c:EditCommand)=>ctx.edit(label,[c]);
+  const noteInsertionIndex = (story: string, at: number) =>
+    rows.filter(row => row.story === story && row.note.at < at).length;
   const insertAt=async(story:string,at:number)=>{
-    const index=rows.filter(r=>r.story===story&&r.note.at<at).length;
+    const index=noteInsertionIndex(story,at);
     if(await run(tr('새 메모'),{op:'insertNote',story,at,text:'',user:ctx.user,date:timestamp()})){setPicked({story,index});ctx.show();}
   };
   const selected=ctx.selection;
   const create=ctx.editable&&selected&&!selected.nested?()=>void insertAt(selected.story,selected.start):undefined;
   const convert=ctx.editable&&selected&&!selected.nested&&selected.start!==selected.end?async()=>{
-    const index=rows.filter(r=>r.story===selected.story&&r.note.at<selected.start).length;
+    const index=noteInsertionIndex(selected.story,selected.start);
     if(await run(tr('메모로 변환'),{op:'convertToNote',story:selected.story,start:selected.start,end:selected.end,user:ctx.user,date:timestamp()})){setPicked({story:selected.story,index});ctx.show();}
   }:undefined;
   const action=(op:'deleteNote'|'noteToText',label:string)=>ctx.editable&&active?()=>void run(label,{op,story:active.story,index:active.index}):undefined;

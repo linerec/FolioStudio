@@ -111,6 +111,25 @@ fn groups(d: &lopdf::Document) -> Option<(Vec<String>, Vec<String>, Vec<String>,
 }
 
 #[test]
+fn layer_list_uses_the_filename_even_when_the_pdf_has_a_custom_title() {
+    let doc = four();
+    let layout = DocumentLayout::default();
+    let fonts = folio_text::FontStore::empty();
+    for (name, expected) in [(r"sample-folder\issue.folio", "issue.folio"), ("", "Document")] {
+        let opts = ExportOptions {
+            acrobat_layers: true,
+            output_profile: Some(fake_profile()),
+            document_name: name.into(),
+            title: Some("Special issue".into()),
+            ..Default::default()
+        };
+        let exported = export(&doc, &layout, &fonts, None, &opts).unwrap();
+        let pdf = lopdf::Document::load_mem(&exported.pdf).unwrap();
+        assert_eq!(groups(&pdf).unwrap().3, expected);
+    }
+}
+
+#[test]
 fn acrobat_layers_write_every_layer_in_its_group_with_export_layers_as_the_default_view() {
     let doc = four();
     for (which, on) in [

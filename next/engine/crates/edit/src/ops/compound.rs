@@ -122,7 +122,7 @@ pub(super) fn release(w: &mut Work<'_>, id: &str) -> Result<(), EditError> {
     let indent = indent_before(&t, whole.start).to_owned();
     let mut created = Vec::new();
     for k in 1..paths.len() {
-        let new_id = w.new_id();
+        let new_id = w.new_id()?;
         let copy = with_path(k).replacen(&format!("Self=\"{id}\""), &format!("Self=\"{new_id}\""), 1);
         after.push_str(&format!("\n{indent}{copy}"));
         created.push(new_id);

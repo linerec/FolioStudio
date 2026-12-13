@@ -5,6 +5,7 @@ import { type PageInfo } from '../engine';
 import type { Target } from '../print';
 import { commandKey } from './keys';
 import type { DocWindowProps } from './docview';
+import { hintPageJump } from './docview-page-jump';
 
 /** `fit`: the page (or spread) shown whole in the window, or `width`: the page's width fills the window (a page destination's Fit Width). */
 export type Zoom = { kind: 'fit'; what: 'page' | 'spread' | 'width'; page: number } | { kind: 'value'; value: number };
@@ -145,7 +146,11 @@ export function useViewport(rows: PageInfo[][]) {
   // going to a page jumps, as InDesign does: it is keyboard work (Page Down, Go To Page, first/last page) done many times a day, and a
   // smooth scroll across a 100-page issue reads as delay (uix-b4, remove-animations). Smooth stays only for a caller that asks for it.
   const scrollToPage = useCallback((index: number, smooth = false) => {
-    viewRef.current?.querySelector(`[data-page="${index}"]`)?.scrollIntoView({ block: 'center', inline: 'center', behavior: smooth ? 'smooth' : 'auto' });
+    const view = viewRef.current;
+    const page = view?.querySelector(`.page[data-page="${index}"]`);
+    if (!view || !page) return;
+    page.scrollIntoView({ block: 'center', inline: 'center', behavior: smooth ? 'smooth' : 'auto' });
+    if (!smooth) void hintPageJump(view, page);
   }, []);
 
   const scrollToTarget = useCallback(

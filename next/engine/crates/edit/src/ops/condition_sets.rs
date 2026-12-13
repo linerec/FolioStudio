@@ -34,6 +34,7 @@ pub fn read_sets(designmap: &str) -> Result<(Vec<(String, String, Vec<(String, b
 }
 
 fn set_active(w: &mut Work<'_>, id: &str) -> Result<(), EditError> {
+    super::default_resources::ensure(w, &folio_idml::default_resources::CONDITIONS)?;
     let t = w.text(DM)?.to_owned();
     let ix = scan(&t)?;
     let Some(&p) = top(&ix, &t, "ConditionalTextPreference").first() else { return Ok(()) };

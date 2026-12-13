@@ -19,6 +19,7 @@
 mod document;
 mod geometry;
 mod items;
+mod labels;
 mod page;
 mod swatches;
 
@@ -40,6 +41,7 @@ use std::time::Instant;
 pub struct Index {
     /// The `documentInfo` reply body, as JSON text.
     info: String,
+    labels: std::sync::OnceLock<labels::Labels>,
     /// Stories with text that did not fit their frames.
     overset: HashSet<String>,
     /// Stories without a character (Object ▸ Content ▸ Graphic / Unassigned of their frame).
@@ -70,6 +72,12 @@ pub fn command(req: &Value, doc: &Document, layout: &DocumentLayout, colors: &Co
     let index = index.get_or_init(|| Index::new(doc, layout, colors));
     let mut reply = match req["cmd"].as_str().unwrap_or("") {
         "documentInfo" => format!(r#"{{"type":"documentInfo","info":{}"#, index.info),
+        "objectLabels" => {
+            let ids: Vec<String> = serde_json::from_value(req["ids"].clone()).map_err(|_| "objectLabels needs an array of ids")?;
+            let labels = index.labels.get_or_init(|| labels::collect(doc, layout));
+            let found: std::collections::BTreeMap<_, _> = ids.iter().filter_map(|id| labels.get(id).map(|item| (id, item))).collect();
+            format!(r#"{{"type":"objectLabels","labels":{}"#, serde_json::to_string(&found).map_err(|e| e.to_string())?)
+        }
         "pageItems" => {
             let page = wire::required_index(req, "page", "pageItems needs a page number")?;
             let items = page_items(doc, colors, index, page)?;
@@ -103,7 +111,7 @@ impl Index {
         let anchors = folio_model::layout::anchored_items(doc, layout);
         let anchored_ids = anchors.values().flatten().map(|i| i.id.clone()).collect();
         let vertical = doc.stories.iter().filter(|(_, s)| s.vertical).map(|(id, _)| id.clone()).collect();
-        Index { info, overset: layout.overset.iter().cloned().collect(), empty, vertical, pages, layers, facing, anchors, anchored_ids }
+        Index { info, labels: Default::default(), overset: layout.overset.iter().cloned().collect(), empty, vertical, pages, layers, facing, anchors, anchored_ids }
     }
 }
 

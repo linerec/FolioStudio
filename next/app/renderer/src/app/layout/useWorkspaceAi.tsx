@@ -3,10 +3,12 @@ import { changeTargets, changedLabel } from '../../ai/changeTargets';
 import { useDocumentId, useDocumentMarks } from '../../ai/useDocumentMarks';
 import { markDocument, type Ask } from '../../ai/attachments';
 import { SampleDraftScope } from '../../ai/SampleSuggestions';
+import { ChatTabs } from '../../features/collab/chat/Tabs';
 import { AiPanel } from '../../ai/Panel';
 import { documentReferences } from '../../ai/references';
 import { t as tr } from '../../i18n';
-import { findItem } from '../../ui/overlay';
+import { ReferenceDocument } from '../../features/collab/chat/references';
+import { findItem, hitTest, layerLook } from '../../ui/overlay';
 import type { AppLayoutContext } from '../../App';
 
 type AiContext = Pick<AppLayoutContext,
@@ -33,7 +35,9 @@ export function useWorkspaceAi({
 
   const renderAiPanel = () => (
     <SampleDraftScope opening={openingSample !== null}>
-      <AiPanel
+      <ReferenceDocument.Provider value={{doc,revision:pageRev,pick:active=>setTool(active?'aiRegion':'selection'),
+        objectAt:(page,x,y)=>{const items=store.peek(page);return items?hitTest(items,page,[x,y],4/vp.scale,layerLook(info))?.top.id:undefined;}}}>
+      <ChatTabs><AiPanel
         key={doc?.path ?? project?.info.root ?? null}
         documentId={aiDocumentId} path={doc?.path} revision={pageRev} pages={doc?.pages.length ?? 0}
         ask={asks[0]?.path === doc?.path ? asks[0] : undefined}
@@ -49,7 +53,7 @@ export function useWorkspaceAi({
           if (first.itemId) setSelection([{ page: first.page, id: first.itemId, content: false }]);
           markDocument(doc.path, targets, true);
         }}
-      />
+      /></ChatTabs></ReferenceDocument.Provider>
     </SampleDraftScope>
   );
   return { aiMarks, renderAiPanel };

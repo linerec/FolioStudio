@@ -1,11 +1,11 @@
 //! Execute application and document requests submitted by a dialog.
 
 use crate::{
-    ai_runtime, attach, attach_paths, dialog_state, edit, package, print_command, project, registered_queries,
-    requests::Context, send, wire,
+    ai_runtime, attach, attach_paths, dialog_state, package, print_command, project, registered_queries,
+    requests::{Context, settle_document}, send, wire,
 };
 use serde_json::{Value, json};
-use std::sync::{Arc, mpsc::Sender};
+use std::sync::mpsc::Sender;
 
 pub(super) fn app_request(
     context: &Context<'_>,
@@ -57,9 +57,8 @@ pub(super) fn document_request(context: &Context<'_>, id: Value, job: Value, mut
         send(context.out, wire::error_reply(&id, "no document open"), &[]);
         return;
     };
-    if let Some(n) = edit::settle(&s) {
-        s = Arc::new(n);
-        *context.session.lock().expect("shared state must remain unpoisoned after each operation") = Some(s.clone());
+    if !settle_document(context, &id, &mut s) {
+        return;
     }
     // (File ▸ Package's running stage is shown before the thread starts)
     if let Some(event) = response.as_object_mut().and_then(|o| o.remove("_dialogEvent")) {

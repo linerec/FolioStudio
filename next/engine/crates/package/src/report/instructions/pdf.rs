@@ -46,7 +46,9 @@ pub(super) fn write(out: &mut String, pdf: &Value) {
             let _ = writeln!(out, "대체 글꼴로 넣은 글꼴: {}", subs.join(", "));
         }
         let settings = &pdf["settings"];
-        let _ = writeln!(out, "시간: {:.1}초", pdf["ms"].as_f64().unwrap_or(0.0) / 1000.0);
+        if let Some(ms) = pdf["ms"].as_f64() {
+            let _ = writeln!(out, "시간: {:.1}초", ms / 1000.0);
+        }
         if settings.is_object() {
             let m = &settings["marks"];
             let marks: Vec<&str> = [

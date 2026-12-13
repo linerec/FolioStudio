@@ -164,7 +164,7 @@ fn insert_pages(
     }
     for _ in 0..count {
         let mut pg = b.spreads.last().unwrap().pages.last().unwrap().clone();
-        pg.id = w.new_id();
+        pg.id = w.new_id()?;
         pg.binding = 1;
         // A blank page inherits page preferences, never the last page's guides,
         // script labels, accessibility order or Folio identity.
@@ -206,7 +206,7 @@ fn insert_pages(
         );
         set(&mut pg.xml, "ItemTransform", "1 0 0 1 0 0");
         let id = pg.id.clone();
-        let mut s = b.new_spread(w);
+        let mut s = b.new_spread(w)?;
         s.pages.push(pg);
         b.spreads.push(s);
         b.shuffle_and_position(w)?;
@@ -233,7 +233,7 @@ fn duplicate_spread(b: &mut Book, w: &mut Work<'_>, spread: &str) -> Result<(), 
     let mut edits = Vec::new();
     for i in 0..ix.nodes.len() {
         if let Some(id) = ix.attr(&source, i, "Self") {
-            map.push((id.to_owned(), w.new_id()));
+            map.push((id.to_owned(), w.new_id()?));
         }
     }
     let stories = super::clipboard::Source::of(w.ed);

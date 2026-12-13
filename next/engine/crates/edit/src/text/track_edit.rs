@@ -10,10 +10,10 @@ pub(super) fn enabled(w: &mut Work<'_>, id: &str) -> Result<bool,EditError> {
 }
 
 pub(super) fn require_untracked(w: &mut Work<'_>, id: &str) -> Result<(),EditError> {
-    if enabled(w,id)? {Err(unsupported("tracked text requires the current user's name and date"))} else {Ok(())}
+    if enabled(w,id)? {Err(unsupported("변경 추적을 켠 글을 편집하려면 사용자 이름과 날짜가 필요합니다."))} else {Ok(())}
 }
 
-fn change(a: &Atom) -> bool {a.raw.starts_with("<Change ")}
+fn change(a: &Atom) -> bool {a.is_change()}
 fn attribute(a: &Atom,key:&str) -> Result<String,EditError> {
     let ix=Index::scan(&a.raw).map_err(|e|EditError::new("xml",e))?;
     Ok(ix.value(&a.raw,0,key).unwrap_or_default())
@@ -53,7 +53,8 @@ pub(super) fn boundary(s:&mut Story,position:usize) -> Result<usize,EditError> {
 }
 
 pub(super) fn new_atom(p:usize,c:usize,kind:&str,user:&str,date:&str,reference:&str,body:&str) -> Atom {
-    Atom{p,c,ch:'\u{feff}',content:false,raw:format!("<Change Date=\"{}\" ChangeType=\"{kind}\" UserName=\"{}\" AppliedDocumentUser=\"{}\">{body}</Change>",escape(date),escape(user),escape(reference))}
+    let author = if reference.is_empty() { String::new() } else { format!(r#" AppliedDocumentUser="{}""#, escape(reference)) };
+    Atom{p,c,ch:'\u{feff}',content:false,raw:format!("<Change Date=\"{}\" ChangeType=\"{kind}\" UserName=\"{}\"{author}>{body}</Change>",escape(date),escape(user))}
 }
 
 fn metadata(a:&Atom)->Result<std::collections::BTreeMap<String,String>,EditError>{
@@ -61,12 +62,15 @@ fn metadata(a:&Atom)->Result<std::collections::BTreeMap<String,String>,EditError
     Ok(ix.attrs(&a.raw,0).into_iter().filter_map(|v|{let key=&a.raw[v.name.0..v.name.1];(key!="Date").then(||(key.to_owned(),unescape(&a.raw[v.value.0..v.value.1])))}).collect())
 }
 
-pub(super) fn join_insertions(s:&mut Story,user:&str) -> Result<(),EditError> {
+pub(super) fn join_insertions(w:&Work<'_>,owner:&str,s:&mut Story,user:&str) -> Result<(),EditError> {
+    // Existing revisions belong to the host. An adjacent edit must be a separate record.
+    if w.ed.partial_stories.contains(owner) { return Ok(()); }
     let mut i=1;
     while i<s.atoms.len() {
         let (a,b)=(&s.atoms[i-1],&s.atoms[i]);
         if change(a)&&change(b)&&attribute(a,"UserName")?.trim_start_matches("$ID/")==user.trim_start_matches("$ID/")&&metadata(a)?==metadata(b)?
-            &&attribute(a,"UserName")?==attribute(b,"UserName")?&&s.characters[a.c].key==s.characters[b.c].key&&s.paragraphs[a.p].key==s.paragraphs[b.p].key {
+            &&attribute(a,"UserName")?==attribute(b,"UserName")?&&s.characters[a.c].key==s.characters[b.c].key&&s.paragraphs[a.p].key==s.paragraphs[b.p].key
+            && wrappers::same_path(&s.characters[a.c].path,&s.characters[b.c].path) {
             let kind=attribute(a,"ChangeType")?;
             let mut joined=if attribute(a,"Date")?<=attribute(b,"Date")?{a.clone()}else{b.clone()};
             if kind=="InsertedText" {let mut atoms=body(a)?;atoms.extend(body(b)?);joined=with_body(&joined,&atoms);}
@@ -93,21 +97,39 @@ fn append(s:&mut Story,mut other:Story) {
 
 pub(crate) fn insert(w:&mut Work<'_>,id:&String,at:&usize,text:&String,user:&String,date:&String) -> Result<(),EditError> {
     let tracking=enabled(w,id)?;
-    if !tracking {let (part,_,_,_)=locate(w,id)?;if !w.text(&part)?.contains("<Change "){return super::insert(w,id,*at,text);}}
+    if !tracking && !has_records(w,id)? {return super::insert(w,id,*at,text);}
+    insert_recorded(w,id,*at,text,user,date,tracking)
+}
+
+pub(super) fn has_records(w: &mut Work<'_>, id: &str) -> Result<bool, EditError> {
+    fn in_text(text: &str, ix: &Index, parent: usize) -> bool {
+        ix.children(parent).iter().any(|&child| match ix.local(text, child) {
+            "Change" => true,
+            "ParagraphStyleRange" | "CharacterStyleRange" | "HyperlinkTextSource" | "XMLElement" => in_text(text, ix, child),
+            _ => false,
+        })
+    }
+    let (part, ix, i, _) = locate(w,id)?;
+    let text = w.text(&part)?;
+    let n = &ix.nodes[i];
+    Ok(text[n.start..n.end].contains("<Change") && in_text(text, &ix, i))
+}
+
+pub(super) fn insert_recorded(w:&mut Work<'_>,id:&str,at:usize,text:&str,user:&str,date:&str,tracking:bool) -> Result<(),EditError> {
     if text.chars().any(|c|c<' '&&c!='\t'&&c!='\r') {return Err(unsupported("tracked input supports text, tabs and paragraph breaks"));}
     let (part,ix,i,owner)=locate(w,id)?;
     let mut s=Story::read_mode(w.text(&part)?,&ix,i,true)?;
-    let pos=boundary(&mut s,*at)?;
+    let pos=boundary(&mut s,at)?;
     if text.is_empty(){return Ok(());}
-    let (p,c)=typing_at(w,&owner,&mut s,pos,*at);
+    let (p,c)=typing_at(w,&owner,&mut s,pos,at);
     let typed:Vec<Atom>=text.chars().map(|ch|Atom{p,c,ch,content:ch!='\r',raw:raw_of(ch)}).collect();
     if tracking {
-        let reference=author::reference(w,user)?;
+        let reference=author::change_reference(w,&owner,user)?;
         s.atoms.insert(pos,new_atom(p,c,"InsertedText",user,date,&reference,&inline(&typed)));
     } else {
         s.atoms.splice(pos..pos,typed);
     }
-    join_insertions(&mut s,user)?;
+    if tracking || !user.is_empty() {join_insertions(w,&owner,&mut s,user)?;}
     write(w,&part,&owner,&s)?;
     w.ed.text_state.insert(owner,InsertionStyle{at:at+text.chars().count(),character:s.characters[c].clone()});
     Ok(())
@@ -115,7 +137,7 @@ pub(crate) fn insert(w:&mut Work<'_>,id:&String,at:&usize,text:&String,user:&Str
 
 pub(crate) fn delete(w:&mut Work<'_>,id:&String,start:&usize,end:&usize,user:&String,date:&String) -> Result<(),EditError> {
     let tracking=enabled(w,id)?;
-    if !tracking {let (part,_,_,_)=locate(w,id)?;if !w.text(&part)?.contains("<Change "){return super::delete(w,id,*start,*end);}}
+    if !tracking && !has_records(w,id)? {return super::delete(w,id,*start,*end);}
     replace(w,id,*start,*end,user,date,None)
 }
 
@@ -136,10 +158,23 @@ pub(super) fn replace(w:&mut Work<'_>,id:&str,start:usize,end:usize,user:&str,da
     if !tracking {
         if s.atoms[first..last].iter().any(|a|!a.content&&!change(a)&&!a.raw.starts_with("<Note")&&a.ch!='\r'){return Err(unsupported("deletion of inline objects with change records"));}
         breaks_share_style(&s,&s.atoms[first..last],last,p)?;
-        s.atoms.splice(first..last,note.map(|raw|Atom{p,c,ch:'\u{feff}',content:false,raw:raw.into()}));join_insertions(&mut s,user)?;
+        let mut retained = Vec::new();
+        if user.is_empty() {
+            for atom in &s.atoms[first..last] {
+                if change(atom) && attribute(atom, "ChangeType")? == "DeletedText" {
+                    retained.push(atom.clone());
+                }
+            }
+        }
+        retained.extend(note.map(|raw|Atom{p,c,ch:'\u{feff}',content:false,raw:raw.into()}));
+        s.atoms.splice(first..last, retained);
+        join_insertions(w,&owner,&mut s,user)?;
         write(w,&part,&owner,&s)?;
         w.ed.text_state.insert(owner,InsertionStyle{at:start,character:s.characters[c].clone()});
         return Ok(());
+    }
+    if s.atoms[first..last].iter().any(|atom| !s.characters[atom.c].path.is_empty()) {
+        return Err(wrappers::refusal("Change"));
     }
     let retained_insertion=if last==first+1 && change(&s.atoms[first])
         && attribute(&s.atoms[first],"ChangeType")?=="InsertedText"
@@ -151,7 +186,8 @@ pub(super) fn replace(w:&mut Work<'_>,id:&str,start:usize,end:usize,user:&str,da
     // the new record, which then belongs to the new user (the owner is that of the rightmost piece)
     let mut from=first;
     let mut removed=Vec::new();
-    if note.is_none() && first>0 && deleted_record(&s.atoms[first-1])
+    let join_adjacent = note.is_none() && !w.ed.partial_stories.contains(&owner);
+    if join_adjacent && first>0 && deleted_record(&s.atoms[first-1])
         && attribute(&s.atoms[first-1],"UserName")?.trim_start_matches("$ID/")!=user.trim_start_matches("$ID/") {
         let mut inner=deleted_story(&s.atoms[first-1])?;let (po,co)=(s.paragraphs.len(),s.characters.len());
         s.paragraphs.extend(inner.paragraphs);s.characters.extend(inner.characters);
@@ -178,26 +214,26 @@ pub(super) fn replace(w:&mut Work<'_>,id:&str,start:usize,end:usize,user:&str,da
         let mut fragment=Story{range:0..0,separator:s.separator.clone(),paragraphs:s.paragraphs.clone(),characters:s.characters.clone(),atoms:removed,empty:(p,c),trailing:None,tail_range:false};
         // measured (changes-absorbed-*): text deleted right before another user's deleted record joins that
         // record, which keeps its author and date
-        let next=s.atoms.get(last).filter(|n|note.is_none()&&change(n)&&attribute(n,"ChangeType").is_ok_and(|k|k=="DeletedText")
+        let next=s.atoms.get(last).filter(|n|join_adjacent&&change(n)&&attribute(n,"ChangeType").is_ok_and(|k|k=="DeletedText")
             &&attribute(n,"UserName").is_ok_and(|u|u.trim_start_matches("$ID/")!=user.trim_start_matches("$ID/"))).cloned();
         if let Some(next)=next {
-            author::reference(w,user)?; // InDesign still registers the deleting user in the document
+            author::change_reference(w,&owner,user)?; // InDesign still registers the deleting user in the document
             append(&mut fragment,deleted_story(&next)?);
             let open=next.raw.find('>').unwrap()+1;
             last+=1;
             vec![Atom{raw:format!("{}{}</Change>",&next.raw[..open],fragment.serialize()),..next}]
         } else {
-            let reference=author::reference(w,user)?;
+            let reference=author::change_reference(w,&owner,user)?;
             vec![new_atom(p,c,"DeletedText",user,date,&reference,&fragment.serialize())]
         }
     };
     if let Some(raw)=note {
-        let reference=author::reference(w,user)?;
+        let reference=author::change_reference(w,&owner,user)?;
         replacement.push(if let Some(original)=retained_insertion {
             with_body(&original,&[Atom{p,c,ch:'\u{feff}',content:false,raw:raw.into()}])
         } else {new_atom(p,c,"InsertedText",user,date,&reference,raw)});
     }
-    s.atoms.splice(from..last,replacement);join_insertions(&mut s,user)?;
+    s.atoms.splice(from..last,replacement);join_insertions(w,&owner,&mut s,user)?;
     write(w,&part,&owner,&s)?;
     w.ed.text_state.insert(owner,InsertionStyle{at:start,character:s.characters[c].clone()});
     Ok(())
@@ -218,8 +254,8 @@ pub(super) fn insert_note(w:&mut Work<'_>,id:&str,at:usize,raw:&str,user:&str,da
     let mut s=Story::read_mode(w.text(&part)?,&ix,i,true)?;
     let pos=boundary(&mut s,at)?;
     let (p,c)=typing_at(w,&owner,&mut s,pos,at);
-    let atom=if tracking {let reference=author::reference(w,user)?;new_atom(p,c,"InsertedText",user,date,&reference,raw)}
+    let atom=if tracking {let reference=author::change_reference(w,&owner,user)?;new_atom(p,c,"InsertedText",user,date,&reference,raw)}
         else {Atom{p,c,ch:'\u{feff}',content:false,raw:raw.into()}};
-    s.atoms.insert(pos,atom);join_insertions(&mut s,user)?;
+    s.atoms.insert(pos,atom);join_insertions(w,&owner,&mut s,user)?;
     write(w,&part,&owner,&s)
 }

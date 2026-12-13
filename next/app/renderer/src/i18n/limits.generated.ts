@@ -321,6 +321,70 @@ export const LIMITS: LimitsData = {
       "top": null,
       "ko": "AI 패널은 물리 프린터로 인쇄하거나 MCP에서 차단한 명령을 실행할 수 없습니다. 연결 키와 대화 세션은 사용자가 패널에서 관리합니다.",
       "en": "The AI panel cannot print to a physical printer or run withheld MCP commands. Manage connection keys and chat sessions in the panel."
+    },
+    {
+      "id": "issue-mixed-thread",
+      "kind": "unsupported",
+      "area": "document",
+      "top": null,
+      "ko": "지난 호에서 새 문서를 만들 때, 한 글줄기가 반복 쪽과 비울 쪽에 걸쳐 있으면 만들 수 없습니다. 글이 이어지는 쪽들을 함께 선택하세요.",
+      "en": "When creating an issue, select all pages in a threaded story together. A story spanning retained and cleared pages cannot be split."
+    },
+    {
+      "id": "project-assets-protected-merge",
+      "kind": "unsupported",
+      "area": "screen",
+      "top": null,
+      "ko": "프로젝트 자산에서 라이브러리 스냅숏의 참조는 합칠 수 없습니다. 변경할 문서에 편집 기록이 있으면 저장하고 닫은 뒤 합칠 수 있습니다. 합치기 취소는 같은 세션에서 뒤에 저장하지 않은 문서에 적용됩니다.",
+      "en": "Project Assets cannot merge library snapshot references. Save and close affected documents with edit history before merging. Undo a merge in the same session before saving the affected documents again."
+    },
+    {
+      "id": "history-detail-position",
+      "kind": "unsupported",
+      "area": "document",
+      "top": null,
+      "ko": "세부 변경 기록에 원래 위치가 없는 개체와 삭제된 글 흐름은 문서 버전에서 복원할 수 있습니다. 다른 개체가 함께 쓰는 자산의 내용이 바뀐 경우 문서 전체를 복원할 수 있습니다.",
+      "en": "Restore an object with no recorded position or a deleted story from a document version. Restore the whole document when a changed asset is also used outside the selected scope."
+    },
+    {
+      "id": "collab-structural-conflict-versions",
+      "kind": "unsupported",
+      "area": "document",
+      "top": null,
+      "ko": "삭제된 할당 페이지는 기준 페이지와 제출한 개체 내용, 배치 명령으로 복원할 수 있습니다. 기준이 된 페이지 버전이 기록에 없으면 호스트 상태만 유지할 수 있습니다.",
+      "en": "A deleted assigned page can be restored from its base page with the submitted object content and layout operations. If the page version the submission was based on is not in the history, only the host state can be kept."
+    },
+    {
+      "id": "collab-assigned-pasteboard",
+      "kind": "unsupported",
+      "area": "document",
+      "top": null,
+      "ko": "작업 사본에서 개체 이동, 복제, 새 개체는 할당 페이지와 그 위아래 대지, 펼침면 바깥 대지까지 가능합니다. 옆 페이지 방향의 대지와 그 너머로 옮기기는 지원하지 않습니다.",
+      "en": "Moves, duplicates and new objects in a working copy reach the assigned page and the pasteboard above, below and outside it. Moving toward a neighbouring page's pasteboard or beyond is unsupported."
+    },
+    {
+      "id": "collab-partial-thread",
+      "kind": "unsupported",
+      "area": "document",
+      "top": null,
+      "ko": "문단으로 나눌 수 없는 내용이 있는 텍스트는 연결을 유지한 채 할당할 수 없습니다.",
+      "en": "Text that cannot be divided by paragraph cannot be assigned while keeping its thread."
+    },
+    {
+      "id": "collab-archive-missing-signature",
+      "kind": "unsupported",
+      "area": "document",
+      "top": null,
+      "ko": "종료 후 도착한 변경 중 서명 원본을 보관하지 않던 이전 버전에서 수집한 변경은 검증할 수 없어 적용할 수 없습니다.",
+      "en": "Late changes collected by earlier versions that did not keep the original signed message cannot be verified or applied."
+    },
+    {
+      "id": "story-inline-structure-edit",
+      "kind": "unsupported",
+      "area": "document",
+      "top": null,
+      "ko": "하이퍼링크·XML 태그 안의 글은 편집할 수 있습니다. 미주 범위, 빈 XML 태그와 XML 태그의 마지막 글자 삭제, 문단 전체를 감싼 XML 요소, Content 안의 임의 마크업이 있는 글, 자동 상호 참조의 글자 편집은 제한됩니다. 이야기 안에 변경 기록·상호 참조 원본·하이퍼링크 텍스트 대상이 있으면 글자 서식 변경이 제한됩니다. 서로 다른 문단 서식에 걸친 원본을 나누거나, 연속된 글자 범위에 링크 위치를 다시 지정할 수 없는 편집도 제한됩니다.",
+      "en": "Text inside inline hyperlinks and XML tags is editable. Endnote ranges, empty XML tags, deleting the last character of an XML tag, XML elements wrapping entire paragraphs, arbitrary markup inside Content, and generated cross-reference text have editing restrictions. Character formatting is restricted in stories containing revision records, cross-reference sources, or hyperlink text destinations. Edits that split a source across different paragraph styles or require restoring a link outside a continuous text range are also restricted."
     }
   ]
 };

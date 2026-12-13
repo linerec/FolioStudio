@@ -29,6 +29,8 @@ export function RegionOverlay({page,width,height,active,targets}:{page:number;wi
       e.stopPropagation();
       const region=bounds(start.current.at,position(e));
       cancel();
+      const taken=new CustomEvent('folio-region-picked',{cancelable:true,detail:{page,region}});
+      if(!window.dispatchEvent(taken))return;
       if(region[2]>region[0] && region[3]>region[1])askDocument([{kind:'region',page,region}],false,!e.shiftKey);
     }}
     onLostPointerCapture={cancel} onPointerCancel={cancel}>

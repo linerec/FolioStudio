@@ -1,0 +1,28 @@
+[package]
+name = "folio-collab"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license = "Apache-2.0"
+
+[dependencies]
+folio-collab-proto.workspace = true
+folio-history.workspace = true
+folio-edit.workspace = true
+folio-project.workspace = true
+folio-model.workspace = true
+folio-render.workspace = true
+folio-preflight.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "=0.11.1"
+rand_core = "=0.10.1"
+tokio = { version = "=1.54.1", features = ["rt-multi-thread", "net", "sync", "time", "io-util"] }
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std"] }
+igd-next = { version = "=0.18.0", default-features = false, features = ["aio_tokio"] }
+rcgen = { version = "=0.14.10", default-features = false, features = ["ring", "pem"] }
+zstd = "=0.14.5"
+ciborium = "=0.2.2"
+ed25519-dalek = "=3.0.0"
+keyring = "=4.2.0"
+crab_nat = "=0.8.1"

@@ -2,6 +2,19 @@
 use serde_json::{Value, json};
 
 pub const TOOLS: &[(&str, &[&str])] = &[
+    ("history.preview", &["version"]),
+    ("history.closePreview", &["previewSession"]),
+    ("history.name", &["version", "name", "note"]),
+    ("history.restore", &["version", "change", "side", "scope", "pages", "assignment", "objects", "story", "confirmLocked", "missingPages"]),
+    ("collab.files.recover", &["document", "reference", "hash", "observedHash"]),
+    ("collab.assign", &["person", "pages", "referencePages", "permission", "deadline", "keepThreads"]),
+    ("collab.reassign", &["assignment", "person"]),
+    ("collab.conflict.resolve", &["conflict", "choice"]),
+    ("collab.submission.restore", &["version"]),
+    ("collab.withdraw", &["assignment"]),
+    ("collab.review.requestChanges", &["assignment"]),
+    ("collab.lock", &["scope", "assignment", "pages", "objects"]),
+    ("collab.unlock", &["scope", "assignment", "pages", "objects"]),
     ("arrangeByColumns", &["table"]),
     ("arrangeByRows", &["table"]),
     ("copy", &["ids"]),

@@ -2,9 +2,7 @@ import { t as tr } from '../i18n';
 import { tableLines, type EditCommand } from '../engine';
 import { unitOf } from '../inspect';
 import type { Command } from './commands';
-import type { TableActions, TableSelection } from './textedit';
-
-export type CellSizeStep = { axis: 0 | 1; direction: -1 | 1; unit: string };
+import type { CellSizeStep, TableActions, TableSelection } from './table-selection';
 
 /** Read composed dimensions, including automatic row heights, before stepping each selected row/column. */
 export async function cellSizeCommands(sel: TableSelection, step: CellSizeStep): Promise<EditCommand[]> {

@@ -16,6 +16,7 @@ mod note_navigation;
 pub use note_navigation::context as note_context;
 pub use note_navigation::endnote_target;
 mod query;
+mod wrappers;
 pub(crate) mod notes;
 pub(crate) mod changes;
 pub(crate) mod track_edit;
@@ -29,6 +30,7 @@ pub(crate) mod smart_spacing;
 pub(crate) use import::{default_font, normal_font, place as place_source};
 pub(crate) use fonts::register_family;
 pub use format::TextFragment;
+pub use format::direct_format_names;
 pub use format::find::{FindQuery, FoundText};
 pub use format::glyph::{GlyphAt, GlyphFont, GlyphQuery};
 pub use format::spell::{SpellRun, SpellText};
@@ -37,6 +39,7 @@ pub(crate) use format::glyph::insert_glyph;
 
 #[derive(Clone, Debug)]
 struct Style {
+    path: wrappers::Path,
     open: String,
     properties: String,
     key: String,
@@ -73,7 +76,7 @@ impl Style {
         let suffix = data.last().map(|&c| t[ix.nodes[c].end..n.end].to_owned())
             .unwrap_or_else(|| format!("\n{}</{tag}>", &indent[..indent.len() - 1]));
         let separator = prefix.rsplit_once('>').map(|(_, s)| s).unwrap_or("").to_owned();
-        Self { open, properties, key, prefix, suffix, separator }
+        Self { path: Vec::new(), open, properties, key, prefix, suffix, separator }
     }
 
     fn wrap(&self, contents: &str) -> String {
@@ -96,6 +99,10 @@ struct Atom {
 }
 
 impl Atom {
+    fn is_change(&self) -> bool {
+        self.raw.strip_prefix("<Change").is_some_and(|tail| tail.starts_with(char::is_whitespace))
+    }
+
     /// An index marker (`PageReference`), one U+FEFF.
     fn is_marker(&self) -> bool {
         !self.content && self.ch == '\u{FEFF}' && self.raw.starts_with("<PageReference")
@@ -128,17 +135,17 @@ fn check_container(t: &str, ix: &Index, i: usize) -> Result<(), EditError> {
     for &child in ix.children(i) {
         let c = &ix.nodes[child];
         if !t[at..c.start].trim().is_empty() {
-            return Err(unsupported("unindexed text metadata; original XML kept"));
+            return Err(unsupported("글 사이의 추가 정보를 보존하기 위해 이 편집을 적용할 수 없습니다."));
         }
         if ix.local(t, child) == "Properties" {
-            if data { return Err(unsupported("properties between text nodes; original XML kept")); }
+            if data { return Err(unsupported("글 사이의 추가 정보를 보존하기 위해 이 편집을 적용할 수 없습니다.")); }
         } else {
             data = true;
         }
         at = c.end;
     }
     if !t[at..n.close_start].trim().is_empty() {
-        return Err(unsupported("unindexed text metadata; original XML kept"));
+        return Err(unsupported("글 사이의 추가 정보를 보존하기 위해 이 편집을 적용할 수 없습니다."));
     }
     Ok(())
 }
@@ -151,21 +158,30 @@ impl Story {
     fn read_mode(t: &str, ix: &Index, story: usize, editorial: bool) -> Result<Self, EditError> {
         let ranges: Vec<_> = ix.children(story).iter().copied().filter(|&i| ix.local(t, i) == "ParagraphStyleRange").collect();
         if ranges.is_empty() {
-            return Err(unsupported("story has no paragraph range"));
+            return Err(wrappers::refusal("ParagraphStyleRange"));
         }
         let first = ix.nodes[ranges[0]].start;
         let last = ix.nodes[*ranges.last().unwrap()].end;
         if !editorial && ix.children(story).iter().any(|&c|ix.local(t,c)=="Change") {
-            return Err(unsupported("story contains tracked changes; original XML kept"));
+            return Err(wrappers::refusal("Change"));
         }
         for pair in ranges.windows(2) {
             if !t[ix.nodes[pair[0]].end..ix.nodes[pair[1]].start].trim().is_empty() {
-                return Err(unsupported("metadata between paragraph ranges; original XML kept"));
+                return Err(unsupported("글 사이의 추가 정보를 보존하기 위해 이 편집을 적용할 수 없습니다."));
             }
         }
         for &i in ix.children(story) {
+            let name = ix.local(t,i);
+            if name != "ParagraphStyleRange" && name != "Change"
+                && (name == "XMLElement" || name == "HyperlinkTextSource"
+                    || !ix.named(t,i,"ParagraphStyleRange").is_empty()) {
+                return Err(wrappers::refusal(name));
+            }
+            if editorial && name == "Change" && ix.nodes[i].start < first {
+                return Err(wrappers::refusal(name));
+            }
             if ix.nodes[i].start >= first && ix.nodes[i].end <= last && ix.local(t, i) != "ParagraphStyleRange" {
-                return Err(unsupported(format!("story wrapper {}", ix.local(t, i))));
+                return Err(wrappers::refusal(ix.local(t, i)));
             }
         }
         let separator = t[..first].rsplit_once('>').map(|(_, s)| s).unwrap_or("").to_owned();
@@ -177,37 +193,9 @@ impl Story {
             if ix.named(t,pi,"CharacterStyleRange").is_empty() && s.atoms.last().is_some_and(|a|a.ch=='\r') {
                 s.trailing=Some(p); s.empty.0=p;
             }
-            for &ci in ix.children(pi) {
-                if ix.local(t, ci) == "Properties" { continue; }
-                if ix.local(t, ci) != "CharacterStyleRange" {
-                    return Err(unsupported(format!("paragraph wrapper {}", ix.local(t, ci))));
-                }
-                let c = s.characters.len();
-                check_container(t, ix, ci)?;
-                s.characters.push(Style::read(t, ix, ci));
-                s.empty = (p, c);
-                s.trailing=None;
-                for &node in ix.children(ci) {
-                    let n = &ix.nodes[node];
-                    let name = ix.local(t, node);
-                    match name {
-                        "Change" if editorial => s.atoms.push(Atom { p, c, ch:'\u{feff}', content:false, raw:t[n.start..n.end].to_owned() }),
-                        "Properties" => {}
-                        "Content" => s.content(&t[n.open_end..n.close_start], p, c)?,
-                        "Br" => s.atoms.push(Atom { p, c, ch: '\r', content: false, raw: t[n.start..n.end].to_owned() }),
-                        "Table" | "Rectangle" | "Oval" | "Polygon" | "GraphicLine" | "Group" | "TextFrame" |
-                        "Footnote" | "Endnote" | "Note" | "TextVariableInstance" => {
-                            let ch = match name { "Table" => '\u{16}', "Note" => '\u{FEFF}', "Footnote" | "Endnote" => '\u{4}', "TextVariableInstance" => '\u{18}', _ => '\u{fffc}' };
-                            s.atoms.push(Atom { p, c, ch, content: false, raw: t[n.start..n.end].to_owned() });
-                        }
-                        // Index marker: one U+FEFF, kept or removed with the text around it (index-c1).
-                        "PageReference" if ix.children(node).iter().all(|&c| ix.local(t, c) == "Properties") => s.atoms.push(Atom { p, c, ch: '\u{FEFF}', content: false, raw: t[n.start..n.end].to_owned() }),
-                        _ => return Err(unsupported(format!("text wrapper {name}; original XML kept"))),
-                    }
-                }
-            }
+            s.read_children(t, ix, pi, p, None, &Vec::new(), editorial)?;
         }
-        if s.characters.is_empty() { return Err(unsupported("story has no character range")); }
+        if s.characters.is_empty() { return Err(wrappers::refusal("CharacterStyleRange")); }
         if let Some(&pi) = ranges.last() {
             let runs = ix.named(t, pi, "CharacterStyleRange");
             if let [run] = runs.as_slice() && ix.children(*run).is_empty() && s.atoms.last().is_some_and(|a| a.ch == '\r') && s.paragraphs.len() > 1 {
@@ -219,13 +207,36 @@ impl Story {
             for &node in ix.children(story) {
                 let n=&ix.nodes[node];
                 if n.start>=last && ix.local(t,node)=="Change" {
-                    if ix.value(t,node,"ChangeType").as_deref()!=Some("DeletedText") {return Err(unsupported("unsupported story-level change"));}
+                    if !t[s.range.end..n.start].trim().is_empty() {
+                        return Err(wrappers::refusal("Change"));
+                    }
+                    if ix.value(t,node,"ChangeType").as_deref()!=Some("DeletedText") {return Err(wrappers::refusal("Change"));}
                     let (p,c)=s.empty;
                     s.atoms.push(Atom{p,c,ch:'\u{feff}',content:false,raw:t[n.start..n.end].to_owned()});s.range.end=n.end;
                 }
             }
         }
         Ok(s)
+    }
+
+    fn read_inline(&mut self, t: &str, ix: &Index, node: usize, p: usize, c: usize, editorial: bool) -> Result<(), EditError> {
+        let n = &ix.nodes[node];
+        let name = ix.local(t, node);
+        match name {
+            "Change" if editorial => self.atoms.push(Atom { p, c, ch:'\u{feff}', content:false, raw:t[n.start..n.end].to_owned() }),
+            "Change" => return Err(wrappers::refusal("Change")),
+            "Content" => self.content(&t[n.open_end..n.close_start], p, c)?,
+            "Br" => self.atoms.push(Atom { p, c, ch: '\r', content: false, raw: t[n.start..n.end].to_owned() }),
+            "Table" | "Rectangle" | "Oval" | "Polygon" | "GraphicLine" | "Group" | "TextFrame" |
+            "Footnote" | "Endnote" | "Note" | "TextVariableInstance" => {
+                let ch = match name { "Table" => '\u{16}', "Note" => '\u{FEFF}', "Footnote" | "Endnote" => '\u{4}', "TextVariableInstance" => '\u{18}', _ => '\u{fffc}' };
+                self.atoms.push(Atom { p, c, ch, content: false, raw: t[n.start..n.end].to_owned() });
+            }
+            // Index marker: one U+FEFF, kept or removed with the text around it (index-c1).
+            "PageReference" if ix.children(node).iter().all(|&c| ix.local(t, c) == "Properties") => self.atoms.push(Atom { p, c, ch: '\u{FEFF}', content: false, raw: t[n.start..n.end].to_owned() }),
+            _ => return Err(wrappers::refusal(name)),
+        }
+        Ok(())
     }
 
     fn content(&mut self, mut raw: &str, p: usize, c: usize) -> Result<(), EditError> {
@@ -239,7 +250,7 @@ impl Story {
                 if decoded.chars().count() != 1 { return Err(unsupported("unknown text entity")); }
                 (end, decoded.chars().next().unwrap())
             } else if raw.starts_with('<') {
-                return Err(unsupported("markup inside Content"));
+                return Err(wrappers::refusal("Content"));
             } else {
                 let ch = raw.chars().next().unwrap();
                 (ch.len_utf8(), ch)
@@ -255,9 +266,12 @@ impl Story {
     }
 
     fn serialize_ranges(&self, footnote: bool) -> String {
-        if self.atoms.last().is_some_and(|a|a.raw.starts_with("<Change ")&&a.raw.contains("ChangeType=\"DeletedText\"")) {
+        let tail_record = |a: &Atom| {
+            self.characters[a.c].path.is_empty() && a.is_change() && a.raw.contains("ChangeType=\"DeletedText\"")
+        };
+        if self.atoms.last().is_some_and(tail_record) {
             let mut visible=self.clone();let mut tail=Vec::new();
-            while visible.atoms.last().is_some_and(|a|a.raw.starts_with("<Change ")&&a.raw.contains("ChangeType=\"DeletedText\"")) {
+            while visible.atoms.last().is_some_and(tail_record) {
                 tail.push(visible.atoms.pop().unwrap().raw);
             }
             let mut result=visible.serialize_ranges(footnote);
@@ -283,32 +297,7 @@ impl Story {
                     if paragraph_number.is_multiple_of(32) { break; }
                 }
             }
-            let mut para = String::new();
-            let mut cs = start;
-            while cs < end {
-                let c = self.atoms[cs].c;
-                let mut ce = cs + 1;
-                // InDesign puts index markers in character ranges of their own (index-c1, measured)
-                while ce < end && self.characters[self.atoms[ce].c].key == self.characters[c].key && self.atoms[ce].is_marker() == self.atoms[cs].is_marker() { ce += 1; }
-                let mut pieces = Vec::new();
-                let mut content = String::new();
-                for a in &self.atoms[cs..ce] {
-                    if a.content {
-                        content.push_str(&a.raw);
-                    } else {
-                        if !content.is_empty() {
-                            pieces.push(format!("<Content>{content}</Content>"));
-                            content.clear();
-                        }
-                        pieces.push(a.raw.clone());
-                    }
-                }
-                if !content.is_empty() { pieces.push(format!("<Content>{content}</Content>")); }
-                let body = pieces.join(&self.characters[c].separator);
-                if !para.is_empty() { para.push_str(&self.paragraphs[p].separator); }
-                para.push_str(&self.characters[c].wrap(&body));
-                cs = ce;
-            }
+            let para = self.character_ranges(&self.atoms[start..end], 0, &self.paragraphs[p].separator);
             if !out.is_empty() { out.push_str(&self.separator); }
             out.push_str(&self.paragraphs[p].wrap(&para));
             start = end;
@@ -354,7 +343,7 @@ pub fn contents(t: &str, id: &str) -> Result<String, EditError> {
     if (t.contains("<Hyperlink") || t.contains("<CrossReferenceSource")) && !id.contains('#') {
         return folio_idml::editorial::contents(t,id).map_err(|e|EditError::new("xml",e));
     }
-    if t.contains("<Change ") && !id.contains('#') {
+    if t.contains("<Change") && !id.contains('#') {
         return folio_idml::editorial::contents(t, id).map_err(|e| EditError::new("xml",e));
     }
     let ix = Index::scan(t).map_err(|e| EditError::new("xml", e))?;
@@ -366,7 +355,11 @@ pub fn contents(t: &str, id: &str) -> Result<String, EditError> {
 }
 
 fn write(w: &mut Work<'_>, part: &str, id: &str, story: &Story) -> Result<(), EditError> {
-    let new = story.serialize_ranges(folio_idml::footnotes::address(id).is_some());
+    let footnote = folio_idml::footnotes::address(id).is_some();
+    story.check_paths(footnote)?;
+    let removed = story.removed_sources();
+    if !removed.is_empty() { crate::hyperlinks::text_edit::remove_links(w, &removed)?; }
+    let new = story.serialize_ranges(footnote);
     let old = &w.text(part)?[story.range.clone()];
     // Record the smallest changed byte slice, including Unicode boundary checks.
     let mut prefix = old.bytes().zip(new.bytes()).take_while(|(a, b)| a == b).count();
@@ -382,6 +375,9 @@ fn write(w: &mut Work<'_>, part: &str, id: &str, story: &Story) -> Result<(), Ed
 
 pub(crate) fn insert(w: &mut Work<'_>, id: &str, at: usize, text: &str) -> Result<(), EditError> {
     track_edit::require_untracked(w,id)?;
+    if track_edit::has_records(w,id)? {
+        return track_edit::insert_recorded(w,id,at,text,"","",false);
+    }
     if crate::hyperlinks::text_edit::edit(w,id,at,at,Some(text))? {return Ok(());}
     if text.is_empty() {
         let (part, ix, i, _) = locate(w, id)?;
@@ -528,7 +524,7 @@ pub(crate) fn insert_variable_showing(w: &mut Work<'_>, id: &str, at: usize, var
     } else {
         String::new()
     };
-    let instance = w.new_id();
+    let instance = w.new_id()?;
     let raw = format!("<TextVariableInstance Self=\"{instance}\" Name=\"{name}\" ResultText=\"{}\" AssociatedTextVariable=\"{variable}\" />", crate::xml::escape(&result));
     insert_with(w, id, at, &|s, p, c| {
         let style = format::with_attr(&s.characters[c], "PageNumberType", "TextVariable");
@@ -663,20 +659,22 @@ fn typing_at(w: &Work<'_>, id: &str, s: &mut Story, at: usize, visible_at: usize
     // text-insert-*-boundary: inherit the left character. At a paragraph's beginning,
     // use its first character (text-insert-start, text-insert-paragraph-start).
     let inherit = if at > 0 && s.atoms[at - 1].ch != '\r' { s.atoms.get(at - 1) } else { s.atoms.get(at).or_else(|| s.atoms.last()) };
-    let (mut p, mut c) = inherit.map(|a| (a.p, a.c)).unwrap_or(s.empty);
+    let (mut p, c) = inherit.map(|a| (a.p, a.c)).unwrap_or(s.empty);
     if at==s.atoms.len()
         && let Some(tail)=s.trailing.take() {p=tail;}
-    if let Some(style) = w.ed.text_state.get(id).filter(|style| style.at == visible_at) {
-        c = s.characters.len();
-        s.characters.push(style.character.clone());
-    }
-    let typing=format::typing_style(&s.characters[c]);
-    c=s.characters.len(); s.characters.push(typing);
+    let character = w.ed.text_state.get(id).filter(|s| s.at == visible_at)
+        .map_or(&s.characters[c], |s| &s.character);
+    let mut typing=format::typing_style(character);
+    typing.path = s.insertion_path(at);
+    let c=s.characters.len(); s.characters.push(typing);
     (p,c)
 }
 
 pub(crate) fn delete(w: &mut Work<'_>, id: &str, start: usize, end: usize) -> Result<(), EditError> {
     track_edit::require_untracked(w,id)?;
+    if track_edit::has_records(w,id)? {
+        return track_edit::replace(w,id,start,end,"","",None);
+    }
     if crate::hyperlinks::text_edit::edit(w,id,start,end,None)? {return Ok(());}
     let (part, ix, i, id) = locate(w, id)?;
     let mut s = Story::read(w.text(&part)?, &ix, i)?;

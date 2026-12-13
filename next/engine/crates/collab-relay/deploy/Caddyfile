@@ -1,0 +1,26 @@
+{
+    auto_https disable_redirects
+    servers {
+        protocols h1 h2
+    }
+}
+
+{$RELAY_DOMAIN} {
+    tls {
+        issuer acme {
+            disable_http_challenge
+        }
+    }
+    @private path /metrics /metrics/*
+    respond @private 404
+    reverse_proxy https://relay:8080 {
+        transport http {
+            tls_trust_pool file {
+                pem_file /etc/folio/relay.pem
+            }
+        }
+        header_up X-Forwarded-For {remote_host}
+        header_up -Forwarded
+        header_up -X-Real-IP
+    }
+}

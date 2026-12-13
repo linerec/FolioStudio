@@ -122,6 +122,8 @@ pub struct ExportOptions {
     pub document_dir: Option<PathBuf>,
     /// Shown in the report and page information mark.
     pub document_name: String,
+    /// Freeze PDF timestamps and file identifiers for a recorded release.
+    pub release_time: Option<i64>,
     /// The identity of the document (its XMP `xmpMM:OriginalDocumentID`), written into every page as `PieceInfo/InDesign/OriginalDocumentID`
     /// as InDesign does: File > Import PDF Comments checks that the PDF came from the document it is imported into.
     pub document_id: Option<String>,
@@ -176,6 +178,7 @@ impl Default for ExportOptions {
             search_roots: Vec::new(),
             document_dir: None,
             document_name: String::new(),
+            release_time: None,
             document_id: None,
             title: None,
             pages: None,

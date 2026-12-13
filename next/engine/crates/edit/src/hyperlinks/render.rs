@@ -148,13 +148,13 @@ pub(super) fn styled_text(pieces: &[Piece]) -> Option<(&str,&str)> {
     match pieces { [Piece::Text(t,style)] if style!=NO_STYLE => Some((t,style)), _ => None }
 }
 
-fn instance(w: &mut Work<'_>, id: Option<String>, page: &str) -> String {
+fn instance(w: &mut Work<'_>, id: Option<String>, page: &str) -> Result<String, EditError> {
     variable_instance(w, id, PAGE_VARIABLE, page)
 }
 
-fn variable_instance(w: &mut Work<'_>, id: Option<String>, variable: &str, text: &str) -> String {
-    let id = id.unwrap_or_else(|| w.new_id());
-    format!("<TextVariableInstance Self=\"{}\" Name=\"{variable}\" ResultText=\"{}\" AssociatedTextVariable=\"dTextVariablen{variable}\" />", esc(&id), esc(text))
+fn variable_instance(w: &mut Work<'_>, id: Option<String>, variable: &str, text: &str) -> Result<String, EditError> {
+    let id = id.map(Ok).unwrap_or_else(|| w.new_id())?;
+    Ok(format!("<TextVariableInstance Self=\"{}\" Name=\"{variable}\" ResultText=\"{}\" AssociatedTextVariable=\"dTextVariablen{variable}\" />", esc(&id), esc(text)))
 }
 
 /// The document's chapter number (`ChapterNumberPreference/@ChapterNumber`, 1 when absent), as the Chapter Number variable shows it.
@@ -179,21 +179,21 @@ pub(super) fn has_page(pieces: &[Piece]) -> bool { pieces.iter().any(|p| matches
 pub(super) fn has_chapter(pieces: &[Piece]) -> bool { pieces.iter().any(|p| matches!(p, Piece::Chapter(..))) }
 
 /// The inside of a source made of several pieces, reusing the page number instances `ids` already has.
-pub(super) fn runs(w: &mut Work<'_>, pieces: &[Piece], ids: &mut Vec<String>) -> String {
-    pieces.iter().map(|p| match p {
+pub(super) fn runs(w: &mut Work<'_>, pieces: &[Piece], ids: &mut Vec<String>) -> Result<String, EditError> {
+    pieces.iter().map(|p| Ok(match p {
         Piece::Text(t, style) => format!("<CharacterStyleRange AppliedCharacterStyle=\"{}\"><Content>{}</Content></CharacterStyleRange>", esc(style), esc(t)),
         Piece::Page(page, style) => {
             let id = if ids.is_empty() { None } else { Some(ids.remove(0)) };
-            format!("<CharacterStyleRange AppliedCharacterStyle=\"{}\" PageNumberType=\"TextVariable\">{}</CharacterStyleRange>", esc(style), instance(w, id, page))
+            format!("<CharacterStyleRange AppliedCharacterStyle=\"{}\" PageNumberType=\"TextVariable\">{}</CharacterStyleRange>", esc(style), instance(w, id, page)?)
         }
         Piece::Chapter(number, style) => {
             let id = if ids.is_empty() { None } else { Some(ids.remove(0)) };
-            format!("<CharacterStyleRange AppliedCharacterStyle=\"{}\" PageNumberType=\"TextVariable\">{}</CharacterStyleRange>", esc(style), variable_instance(w, id, CHAPTER_VARIABLE, number))
+            format!("<CharacterStyleRange AppliedCharacterStyle=\"{}\" PageNumberType=\"TextVariable\">{}</CharacterStyleRange>", esc(style), variable_instance(w, id, CHAPTER_VARIABLE, number)?)
         }
-    }).collect()
+    })).collect()
 }
 
-pub(super) fn instance_xml(w: &mut Work<'_>, id: Option<String>, page: &str) -> String { instance(w, id, page) }
+pub(super) fn instance_xml(w: &mut Work<'_>, id: Option<String>, page: &str) -> Result<String, EditError> { instance(w, id, page) }
 
 /// The document must define the variable the instances name (InDesign's documents do).
 pub(super) fn check_variable(w: &Work<'_>) -> Result<(),EditError> {

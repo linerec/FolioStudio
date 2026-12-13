@@ -21,6 +21,7 @@ use crate::{Command, EditError, Editor, Outcome, Splice, Work, commands::Registe
 use std::collections::BTreeSet;
 
 /// The open session.
+#[derive(Clone)]
 pub(crate) struct Preview {
     label: String,
     /// What the editor was when the session began.
@@ -31,6 +32,7 @@ pub(crate) struct Preview {
     shown: Option<Shown>,
 }
 
+#[derive(Clone)]
 struct Shown {
     splices: Vec<Splice>,
     commands: Vec<Command>,

@@ -2,7 +2,7 @@
 
 use super::files::PlannedFiles;
 use crate::format::RefKind;
-use crate::import::{GraphicPlan, Item, Prepared, Src, messages::Warnings, names::recorded_name};
+use crate::import::{GraphicPlan, Item, Prepared, Src, messages::Warnings};
 use crate::paths::RelPath;
 use folio_model::LinkInfo;
 use serde_json::{Value, json};
@@ -48,8 +48,8 @@ impl ReaderFiles {
                 // Embedded links keep a portable name. Pasted graphics are named by content.
                 let (dest, hash_named, original_name) = match named {
                     Some(name) => {
-                        let fixed = files.unique_name(&self.embedded_dir, &name);
-                        (self.embedded_dir.join(&fixed).unwrap(), false, (fixed != name).then(|| recorded_name(&name)))
+                        let (dest, original) = files.reserve_destination(&self.embedded_dir, &name);
+                        (dest, false, original)
                     }
                     None => (self.embedded_dir.clone(), true, None),
                 };

@@ -28,7 +28,7 @@ export type SelectionDrag =
   /** Dragging the selection (selection tool): client start, the ids moved. */
   | { kind: 'move'; x: number; y: number; start: {page:number; x:number; y:number}; ids: string[]; pages: number[]; moved: boolean; by: [number, number]; snap?: { t: Targets | null; box: Box; others: Box[]; size: [number, number]; margins: [number, number, number, number] } | null; corner?: [number, number] | null;
       /** Alt-dragging: the grid of copies the arrow keys asked for (ui/drawgrid.ts copyGridOffsets), `alt` whether Alt is held now. */
-      grid?: Grid; alt?: boolean }
+      limits?: [number, number, number, number]; grid?: Grid; alt?: boolean }
   /** Dragging a handle: the item's transform (inner → page) and box, which sides move. */
   | { kind: 'resize'; page: number; id: string; ids: string[]; fx: number; fy: number; m: Matrix; inv: Matrix; inner: Box; rect: Box | null; snap?: Targets | null; smart?: { others: Box[]; size: [number, number]; margins: [number, number, number, number] } | null;
       /** Where the pointer went down, where the handle is, and how far the pointer has gone since (page points); the modifier keys now. */
@@ -67,6 +67,7 @@ export type SelectionText = {
 };
 
 type SelectionInput = {
+  participant: boolean;
   labels: SelectionText;
   p: DocWindowProps;
   scale: number;
@@ -91,7 +92,7 @@ type SelectionInput = {
   setMarquee: (marquee: { page: number; rect: [number, number, number, number] } | null) => void;
 };
 
-export function selectionInput({ labels, p, scale, setDrag, geometry, guides, live, anchorControl, tpBrackets, paths, sides,
+export function selectionInput({ participant, labels, p, scale, setDrag, geometry, guides, live, anchorControl, tpBrackets, paths, sides,
   smart, smartOn, turnedPage, spreadMates, pxPerPt, snapOn, showMove, moveCopies, setGhost, setSmartDraw, setMarquee }: SelectionInput) {
   const { doc } = p;
   const { ownAt, hitAt, moveOn, pointOn, turnOf, spreadDrop } = geometry;
@@ -213,7 +214,17 @@ export function selectionInput({ labels, p, scale, setDrag, geometry, guides, li
       // (on a turned spread the drag is read as it is shown: the objects go the way the pointer goes, moveOn)
       if (p.editable && own && !e.shiftKey && next.length && next.every((s) => !s.content)) {
         const gutter = p.store.peek(own.index)?.columns.gutter ?? NO_GRID.gap[0];
-        setDrag({ kind: 'move', x: e.clientX, y: e.clientY, start:{page:own.index,x:own.x,y:own.y}, ids: next.map((s) => s.id), pages: [...new Set(next.map((s) => s.page))], moved: false, by: [0, 0], grid: { ...NO_GRID, gap: [gutter, gutter] } });
+        const drag: Drag<'move'> = { kind: 'move', x: e.clientX, y: e.clientY, start:{page:own.index,x:own.x,y:own.y}, ids: next.map((s) => s.id), pages: [...new Set(next.map((s) => s.page))], moved: false, by: [0, 0], grid: { ...NO_GRID, gap: [gutter, gutter] } };
+        if (participant) {
+          drag.limits = [0, 0, 0, 0];
+          void window.folio.request({ cmd: 'collabDragLimits', ids: drag.ids }).then(({header}) => {
+            const limits = header.limits;
+            if (Array.isArray(limits) && limits.length === 4 && limits.every(Number.isFinite))
+              drag.limits = limits as [number, number, number, number];
+            else if (header.ok && limits === undefined) delete drag.limits;
+          }).catch(() => {});
+        }
+        setDrag(drag);
         capture(view, e.pointerId);
       }
       return;
@@ -295,6 +306,12 @@ export function selectionInput({ labels, p, scale, setDrag, geometry, guides, li
         if (!pulled[0]) dx = snapCorner(c[0] + dx, z) - c[0];
         if (!pulled[1]) dy = snapCorner(c[1] + dy, z) - c[1];
       }
+    }
+    if (d.limits) {
+      const [left, top, right, bottom] = d.limits;
+      const x = Math.min(right, Math.max(left, dx)), y = Math.min(bottom, Math.max(top, dy));
+      if (x !== dx || y !== dy) setSmartDraw(null);
+      dx = x; dy = y;
     }
     d.by = [dx, dy];
     d.alt = e.altKey;
@@ -385,7 +402,7 @@ export function selectionInput({ labels, p, scale, setDrag, geometry, guides, li
   function dropItems(e: Pointer, d: Drag<'move'>) {
     setGhost(null); setSmartDraw(null);
     if (d.moved && (d.by[0] || d.by[1])) {
-      const dest = spreadDrop(d, e.clientX, e.clientY);
+      const dest = d.limits ? null : spreadDrop(d, e.clientX, e.clientY);
       if (dest === 'mixed') { p.onNote(labels.mixedSpreads()); return; }
       if (dest) {
         // let go over another spread: its pages or its pasteboard. Alt drags a copy there (one step: the copy, then its move); the original stays

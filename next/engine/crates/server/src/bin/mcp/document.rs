@@ -36,7 +36,7 @@ impl Engine {
         if let Some(opened) = &session.opened {
             for reference in opened.manifest.files() { self.boundary.path(reference.path.as_ref().expect("files() have a path").as_str())?; }
         }
-        if folio_project::hash::sha256_file(&session.source).map_err(|e| e.to_string())? != session.fingerprint {
+        if folio_project::hash::disk_change(&session.source, Some(&session.fingerprint.0)).map_err(|e| e.to_string())?.is_some() {
             return Err("source changed on disk; reopen before continuing".into());
         }
         match name {
@@ -161,7 +161,15 @@ impl Session {
         let saved = format::read_part(&source, format::SAVED_LINES_PART).map_err(|e| e.to_string())?;
         let report = format::read_part(&source, format::REPORT_PART).map_err(|e| e.to_string())?;
         let added: Vec<_> = changes.iter().filter_map(|(n,t)| t.as_deref().map(|t| (n.as_str(),t))).collect();
-        let bytes = format::write_folio_with_parts(&target, &source, &mut action, &manifest, saved.as_deref(), report.as_deref(), &added)
+        let bytes = format::write_folio_checked(&target, &source, &mut action, &manifest, saved.as_deref(), report.as_deref(), &added, &mut |_| {
+            if folio_project::hash::disk_change(&source, Some(&self.fingerprint.0))?.is_some() {
+                return Err(std::io::Error::other("source changed on disk; reopen before continuing"));
+            }
+            if folio_project::hash::disk_change(&target, None)?.is_some() {
+                return Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "destination exists"));
+            }
+            Ok(())
+        })
             .map_err(|e| e.to_string())?;
         Ok(json!({"ok":true,"type":"savedCopy","path":raw,"bytes":bytes}))
     }

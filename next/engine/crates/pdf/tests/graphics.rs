@@ -121,6 +121,61 @@ fn an_image_that_cannot_be_written_leaves_a_valid_reference() {
 }
 
 #[test]
+fn images_share_compressed_streams_by_rgb_profile() {
+    // A synthetic RGB profile header suffices for testing the embedded stream.
+    let mut profile = [0u8; 132];
+    profile[..4].copy_from_slice(&132u32.to_be_bytes());
+    profile[8] = 2;
+    profile[12..16].copy_from_slice(b"mntr");
+    profile[16..20].copy_from_slice(b"RGB ");
+    profile[20..24].copy_from_slice(b"XYZ ");
+    profile[36..40].copy_from_slice(b"acsp");
+    let mut second = profile;
+    second[80..84].copy_from_slice(b"TEST"); // Profile creator signature.
+
+    let jpeg = |width: u16, icc: &[u8]| {
+        let mut jpeg = Vec::new();
+        let mut encoder = jpeg_encoder::Encoder::new(&mut jpeg, 90);
+        encoder.add_icc_profile(icc).unwrap();
+        encoder.encode(&[255, 0, 0].repeat(width.into()), width, 1, jpeg_encoder::ColorType::Rgb).unwrap();
+        jpeg
+    };
+    let pictures = [jpeg(1, &profile), b"\x89PNG\r\n\x1a\ninvalid".to_vec(), jpeg(2, &second), jpeg(3, &profile)];
+    let mut items = Vec::new();
+    for (index, bytes) in pictures.into_iter().enumerate() {
+        let bounds = Rect { left: 0.0, top: 0.0, right: 100.0, bottom: 100.0 };
+        let graphic = Graphic {
+            id: format!("image-{index}"), element: "Image".into(), bounds,
+            embedded_data: Some(bytes.into()), ..Default::default()
+        };
+        items.push(PageItem {
+            id: format!("frame-{index}"), kind: ItemKind::Rectangle { content: Some(graphic) },
+            paths: vec![rect(0.0, 0.0, 100.0, 100.0)], ..Default::default()
+        });
+    }
+
+    let (_, _, pdf) = export_items(items);
+    let mut images = pdf.get_page_images(pdf.get_pages()[&1]).unwrap();
+    assert_eq!(images.len(), 4);
+    images.retain(|image| !image.origin_dict.has(b"ImageMask"));
+    images.sort_by_key(|image| image.width);
+    assert_eq!(images.iter().map(|image| image.width).collect::<Vec<_>>(), [1, 2, 3]);
+    let profiles: Vec<_> = images.iter().map(|image| {
+        let space = image.origin_dict.get(b"ColorSpace").unwrap().as_array().unwrap();
+        assert_eq!(space[0].as_name().unwrap(), b"ICCBased");
+        space[1].as_reference().unwrap()
+    }).collect();
+    assert_eq!(profiles[0], profiles[2]);
+    assert!(profiles[0] < profiles[1], "distinct profiles receive references in first-use order");
+    for (id, expected) in [(profiles[0], profile), (profiles[1], second)] {
+        let stream = pdf.get_object(id).unwrap().as_stream().unwrap();
+        assert_eq!(stream.dict.get(b"N").unwrap().as_i64().unwrap(), 3);
+        assert_eq!(stream.dict.get(b"Filter").unwrap().as_name().unwrap(), b"FlateDecode");
+        assert_eq!(stream.decompressed_content().unwrap(), expected);
+    }
+}
+
+#[test]
 fn inner_effects_are_live_soft_masks() {
     let inner = ShadowEffect { blend: BlendMode::Multiply, opacity: 0.75, x_offset: 3.5, y_offset: 6.06, size: 7.0, color: black(), ..Default::default() };
     let bevel = BevelEmboss { size: 7.0, depth: 1.0, up: true, angle: 120.0, altitude: 30.0, highlight: black(), highlight_opacity: 0.75, shadow: black(), shadow_opacity: 0.75, shadow_blend: BlendMode::Multiply, ..Default::default() };

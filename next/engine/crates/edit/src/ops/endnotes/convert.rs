@@ -105,8 +105,8 @@ fn to_endnote(w: &mut Work<'_>, slot: usize) -> Result<(), EditError> {
     let ix = Index::scan(t).map_err(|e| EditError::new("xml", e))?;
     let node = ix.nodes.iter().position(|n| n.start == here.start).ok_or_else(|| EditError::new("xml", "footnote moved"))?;
     let text = body_text(t, &ix, node, &footnote_separator)?;
-    let reference = w.new_id();
-    let range = w.new_id();
+    let reference = w.new_id()?;
+    let range = w.new_id()?;
     let (span, part) = (ix.nodes[node].start..ix.nodes[node].end, here.part.clone());
     // the reference order decides where the body goes among the endnote bodies
     let next = all[slot + 1..].iter().find(|s| !s.footnote).map(|s| endnote_range(w, s)).transpose()?;

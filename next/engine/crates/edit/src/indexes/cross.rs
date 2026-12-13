@@ -41,7 +41,7 @@ pub(crate) fn add(w: &mut Work<'_>, topic: &String, referenced: &String, kind: &
         && ix.value(t, c, "CrossReferenceType").as_deref() == Some(kind) && ix.value(t, c, "CustomTypeString").unwrap_or_default() == wanted_custom) {
         return Err(invalid("이 주제에 같은 상호 참조가 이미 있습니다"));
     }
-    let id = w.new_id();
+    let id = w.new_id()?;
     let raw = format!("<CrossReference Self=\"{id}\" ReferencedTopic=\"{}\" CrossReferenceType=\"{kind}\" CustomTypeString=\"{}\" />",
         escape(referenced), escape(if custom_kind { custom } else { "" }));
     let n = &ix.nodes[i];

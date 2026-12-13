@@ -1,9 +1,10 @@
 //! Reserves document references and writes the document metadata, layers, and catalog.
 
 use super::{Refs, WriteInput};
-use crate::{ExportLayers, colors, images, meta, title};
+use crate::output::color_spaces::write_icc_profile;
+use crate::{ExportLayers, colors, meta, title};
 use folio_model::Document;
-use pdf_writer::{Filter, Name, Pdf, Ref, Str, TextStr};
+use pdf_writer::{Name, Pdf, Ref, Str, TextStr};
 
 pub(super) struct DocumentRefs {
     catalog: Ref,
@@ -28,15 +29,13 @@ impl DocumentRefs {
 
     pub(super) fn write(&self, pdf: &mut Pdf, input: &WriteInput<'_, '_>) -> &'static str {
         let identifier = meta::condition_identifier(&input.facts.description).unwrap_or("Custom");
-        {
-            let data = images::flate(input.profile, input.level);
-            let mut st = pdf.icc_profile(self.profile, &data);
-            st.n(4);
-            st.filter(Filter::FlateDecode);
-        }
+        write_icc_profile(pdf, self.profile, input.profile, 4, input.level);
         let title = title::document_title(input.opts.title.as_deref(), &input.opts.document_name);
         let producer = format!("folio-pdf {}", env!("CARGO_PKG_VERSION"));
-        let seed = colors::fnv(title.as_bytes()) ^ (meta::now_secs() as u64).wrapping_mul(0x9E37_79B9) ^ (std::process::id() as u64) << 32;
+        let seed = match input.opts.release_time {
+            Some(t) => colors::fnv(input.opts.document_id.as_deref().unwrap_or(&title).as_bytes()) ^ (t as u64).rotate_left(21),
+            None => colors::fnv(title.as_bytes()) ^ (meta::now_secs() as u64).wrapping_mul(0x9E37_79B9) ^ (std::process::id() as u64) << 32,
+        };
         let document_id = meta::uuid(seed);
         let instance_id = meta::uuid(seed.rotate_left(17) ^ 0xA5A5);
         let xmp = meta::xmp(&meta::XmpFields {
@@ -101,7 +100,7 @@ impl DocumentRefs {
                 let mut order = d.insert(Name(b"Order")).array();
                 let mut list = order.push().array();
                 // the label is the document's file name (InDesign: chapter1.indd)
-                list.item(TextStr(if input.opts.document_name.is_empty() { "Document" } else { &input.opts.document_name }));
+                list.item(TextStr(title::document_filename(&input.opts.document_name).unwrap_or("Document")));
                 list.items(self.layers.iter().skip(1).rev().copied());
                 list.item(self.layers[0]);
             }

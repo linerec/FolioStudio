@@ -44,6 +44,7 @@ pub mod mathml;
 pub mod strokebounds;
 pub mod text_gradient;
 pub mod pdfcomments;
+mod story_runs;
 pub use display::LocalDisplay;
 pub use geom::path::paths_bounds;
 pub use text_gradient::{GradientArea, PlacedGradient, TextGradient};
@@ -1658,39 +1659,6 @@ pub struct SavedSegment {
     /// Story index of the segment's first character (the line's for the first segment);
     /// `None` for a later segment that holds none.
     pub start: Option<usize>,
-}
-
-impl Story {
-    /// Every run of the story and of the text nested in it (table cells, footnotes), in text
-    /// order: what walks over anchored items, fonts or paints must visit.
-    pub fn all_runs(&self) -> Vec<&TextRun> {
-        let mut out = Vec::new();
-        for p in &self.paragraphs {
-            p.collect_runs(&mut out);
-        }
-        out
-    }
-}
-
-impl Paragraph {
-    /// This paragraph's runs and those of the text nested in them, in text order.
-    pub fn collect_runs<'a>(&'a self, out: &mut Vec<&'a TextRun>) {
-        for r in &self.runs {
-            out.push(r);
-            for t in &r.tables {
-                for c in &t.cells {
-                    for p in &c.paragraphs {
-                        p.collect_runs(out);
-                    }
-                }
-            }
-            if let Some(n) = &r.note {
-                for p in &n.paragraphs {
-                    p.collect_runs(out);
-                }
-            }
-        }
-    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

@@ -20,7 +20,23 @@ contextBridge.exposeInMainWorld('folio', {
   // File ▸ Import PDF Comments…: the file open window (the project folder first), and a PDF from outside the project copied into it once the person agreed
   pdfCommentsDialog: (root) => ipcRenderer.invoke('folio:pdf-comments-dialog', root),
   copyPdfIntoProject: (source, root) => ipcRenderer.invoke('folio:pdf-comments-copy', source, root),
+  engineStopped: () => ipcRenderer.invoke('folio:engine-stopped'),
+  restartEngine: () => ipcRenderer.invoke('folio:restart-engine'),
+  openLogs: () => ipcRenderer.invoke('folio:open-logs'),
+  reportError: (kind, name, stack) => ipcRenderer.send('folio:renderer-error', kind, name, stack),
   initialPath: () => ipcRenderer.invoke('folio:initial-path'),
+  chatIndicator: (count,title,body) => {
+    let png;
+    if (count>0 && process.platform==='win32') {
+      const canvas=document.createElement('canvas');canvas.width=canvas.height=32;
+      const ctx=canvas.getContext('2d');
+      if(ctx){ctx.fillStyle='#a62d3e';ctx.beginPath();ctx.arc(16,16,16,0,Math.PI*2);ctx.fill();
+        ctx.fillStyle='#fff';ctx.font='bold 17px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+        ctx.fillText(count>99?'99+':String(count),16,16,29);png=canvas.toDataURL();}
+    }
+    return ipcRenderer.invoke('folio:chat-indicator',count,title,body,png);
+  },
+  takeInvitation: () => ipcRenderer.invoke('folio:take-invitation'),
   // File > Open in New Window: another window with an engine of its own (opens `path` when given)
   newWindow: (path) => ipcRenderer.invoke('folio:new-window', path),
   // Window > Arrange across documents: a command of electron/appwin.cjs (activate, consolidate, arrange, floatDoc, cascade ...) or a query
@@ -80,6 +96,9 @@ contextBridge.exposeInMainWorld('folioProject', {
   recent: () => ipcRenderer.invoke('folio:recent-projects'),
   remember: (p) => ipcRenderer.invoke('folio:remember-project', p),
   openAny: () => ipcRenderer.invoke('folio:open-any'),
+  chooseAssetLocation: (message, detail, buttons) => ipcRenderer.invoke('folio:asset-location', message, detail, buttons),
+  assetThumbnail: (root, rel) => ipcRenderer.invoke('folio:asset-thumbnail', root, rel),
+  trashAsset: (root, rel) => ipcRenderer.invoke('folio:asset-trash', root, rel),
   saveIdml: (defaultName) => ipcRenderer.invoke('folio:save-idml', defaultName),
   saveFolio: (defaultPath) => ipcRenderer.invoke('folio:save-folio', defaultPath),
   setTitle: (title) => ipcRenderer.invoke('folio:set-title', title),

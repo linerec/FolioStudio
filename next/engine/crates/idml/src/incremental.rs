@@ -262,7 +262,7 @@ impl ReadBase {
                     if extras.is_endnote_story || !extras.endnote_refs.is_empty() || !extras.endnote_ranges.is_empty() {
                         return Err(format!("{name} holds endnotes"));
                     }
-                    if old.all_runs().iter().any(|r| r.variable == Some(TextVariable::EndnoteNumber)) {
+                    if old.any_run(|r| r.variable == Some(TextVariable::EndnoteNumber)) {
                         return Err(format!("story {} had endnotes", story.id));
                     }
                     let id = &story.id;

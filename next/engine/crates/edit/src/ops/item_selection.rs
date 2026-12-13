@@ -6,7 +6,7 @@ use super::*;
 pub(super) const ITEMS: &[&str] = &["Rectangle", "Oval", "Polygon", "GraphicLine", "TextFrame", "Group", "Button", "MultiStateObject", "FormField", "EPSText", "TextPath"];
 pub(super) const GRAPHICS: &[&str] = &["Image", "EPS", "PDF", "ImportedPage", "WMF", "PICT", "SVG"];
 
-pub(super) fn is_item(ix: &Index, t: &str, i: usize) -> bool {
+pub(crate) fn is_item(ix: &Index, t: &str, i: usize) -> bool {
     ITEMS.contains(&ix.local(t, i)) && ix.attr(t, i, "Self").is_some()
 }
 

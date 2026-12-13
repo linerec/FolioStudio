@@ -2,7 +2,7 @@ use super::*;
 
 pub(crate) fn insert(w: &mut Work<'_>, story: &str, at: &usize, field: &String) -> Result<(), EditError> {
     let (dest,k) = destination(w, field, "DBF_")?;
-    let source = w.new_id();
+    let source = w.new_id()?;
     let placeholder = format!("<<{field}>>");
     crate::text::insert(w, story, *at, &placeholder)?;
     nodes::wrap(w, story, *at, *at + placeholder.chars().count(), &format!("<HyperlinkTextSource Self=\"{source}\" Name=\"Source\" Hidden=\"false\" AppliedCharacterStyle=\"n\">"), "</HyperlinkTextSource>", None)?;
@@ -55,7 +55,7 @@ fn insert_frame_field(w: &mut Work<'_>, ids: &[String], field: &str, qr: bool) -
     if data(w)?.item_sources.iter().any(|s|s.item==*id) {return Err(invalid("rectangle already has a link"));}
     set_attr(w,id,"ContentType","GraphicType")?;
     let (dest,k)=destination(w,field,prefix)?;
-    let source=w.new_id();
+    let source=w.new_id()?;
     append_before(w,&format!("<HyperlinkPageItemSource Self=\"{source}\" Name=\"{}\" SourcePageItem=\"{}\" Hidden=\"false\" />",esc(field),esc(id)),&["HyperlinkPageItemSource","Hyperlink"])?;
     connect(w,&source,&dest,k)?;
     let ix=w.index("designmap.xml")?;let t=w.text("designmap.xml")?;

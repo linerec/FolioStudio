@@ -292,6 +292,20 @@ fn options(stored: bool) -> zip::write::SimpleFileOptions {
         .large_file(false)
 }
 
+/// Assemble already serialized package parts from a version tree.
+pub fn write_version<W: Write + Seek>(out: W, parts: &std::collections::BTreeMap<String, Vec<u8>>) -> Result<W, Error> {
+    let mut zip = zip::ZipWriter::new(out);
+    zip.start_file("mimetype", options(true))?;
+    zip.write_all(MIMETYPE.as_bytes())?;
+    for (name, bytes) in parts {
+        if name != "mimetype" {
+            zip.start_file(name.as_str(), options(false))?;
+            zip.write_all(bytes)?;
+        }
+    }
+    Ok(zip.finish()?)
+}
+
 /// Writes a package: the IDML parts of `source` (an IDML or `.folio` ZIP) as `action` says,
 /// then `extra` parts (`folio/…`). `mimetype` is always first and stored. Parts of `source`
 /// under `folio/` are not copied (the caller supplies the new ones).
@@ -320,7 +334,7 @@ pub fn write_package_with_parts<W: Write + Seek, R: Read + Seek>(
     for i in 0..source.len() {
         let name = source.by_index_raw(i)?.name()?.into_owned();
         seen.insert(name.clone());
-        if name == "mimetype" || name.starts_with("folio/") || name.ends_with('/') {
+        if !is_document_entry(&name) {
             continue;
         }
         let mut read_text = || -> std::io::Result<String> {
@@ -343,7 +357,7 @@ pub fn write_package_with_parts<W: Write + Seek, R: Read + Seek>(
     // Text frame duplication creates Story parts that are absent from the source ZIP.
     // Iterating source entries alone silently saved the frame but lost its copied text.
     for &(name, text) in added {
-        if name == "mimetype" || name.starts_with("folio/") || name.ends_with('/') || !seen.insert(name.to_owned()) {
+        if !is_document_entry(&name) || !seen.insert(name.to_owned()) {
             continue;
         }
         let value = match action(name, &mut || Ok(text.to_owned()))? {
@@ -384,18 +398,59 @@ pub fn write_folio_with_parts(
     report: Option<&[u8]>,
     added: &[(&str, &str)],
 ) -> Result<u64, Error> {
-    let manifest_bytes = serde_json::to_vec_pretty(manifest).map_err(|e| Error::Invalid(e.to_string()))?;
-    let mut extra: Vec<(&str, &[u8])> = vec![(MANIFEST_PART, &manifest_bytes)];
-    if let Some(s) = saved_lines {
-        extra.push((SAVED_LINES_PART, s));
-    }
-    if let Some(r) = report {
-        extra.push((REPORT_PART, r));
-    }
+    write_folio_checked(target, source, action, manifest, saved_lines, report, added, &mut |_| Ok(()))
+}
+
+pub fn write_folio_checked(
+    target: &Path,
+    source: &Path,
+    action: &mut PartVisitor<'_>,
+    manifest: &DocManifest,
+    saved_lines: Option<&[u8]>,
+    report: Option<&[u8]>,
+    added: &[(&str, &str)],
+    before_publish: &mut dyn FnMut(&Path) -> std::io::Result<()>,
+) -> Result<u64, Error> {
+    write_folio_with_fingerprint(target, source, action, manifest, saved_lines, report, added, false,
+        &mut |path, _| before_publish(path))
+}
+
+/// Folio-specific package entries, in their publication order.
+pub fn folio_entries<'a>(
+    manifest: &DocManifest, saved_lines: Option<&'a [u8]>, report: Option<&'a [u8]>,
+) -> Result<Vec<(&'static str, std::borrow::Cow<'a, [u8]>)>, Error> {
+    use std::borrow::Cow;
+    let bytes = serde_json::to_vec_pretty(manifest).map_err(|e| Error::Invalid(e.to_string()))?;
+    let mut entries = vec![(MANIFEST_PART, Cow::Owned(bytes))];
+    if let Some(lines) = saved_lines { entries.push((SAVED_LINES_PART, Cow::Borrowed(lines))); }
+    if let Some(report) = report { entries.push((REPORT_PART, Cow::Borrowed(report))); }
+    Ok(entries)
+}
+
+pub fn is_document_entry(name: &str) -> bool {
+    name != "mimetype" && !name.starts_with("folio/") && !name.ends_with('/')
+}
+
+/// Offers the final ZIP's content hash to the publication check. If the open file
+/// cannot be read, the check can reopen the stage after the writer closes.
+pub fn write_folio_with_fingerprint(
+    target: &Path,
+    source: &Path,
+    action: &mut PartVisitor<'_>,
+    manifest: &DocManifest,
+    saved_lines: Option<&[u8]>,
+    report: Option<&[u8]>,
+    added: &[(&str, &str)],
+    hash_stage: bool,
+    before_publish: &mut dyn FnMut(&Path, Option<(String, u64)>) -> std::io::Result<()>,
+) -> Result<u64, Error> {
+    let extra = folio_entries(manifest, saved_lines, report)?;
+    let extra: Vec<_> = extra.iter().map(|(name, data)| (*name, data.as_ref())).collect();
     let src = std::fs::File::open(source)?;
     let mut archive = zip::ZipArchive::new(std::io::BufReader::new(src))?;
     let mut failure: Option<Error> = None;
-    crate::atomic::write_file_with(target, &mut |file| {
+    let mut bytes = 0;
+    crate::atomic::write_file_then_check(target, |file| {
         let w = std::io::BufWriter::with_capacity(1 << 20, file);
         match write_package_with_parts(w, &mut archive, action, &extra, added) {
             Ok(mut w) => w.flush(),
@@ -405,9 +460,14 @@ pub fn write_folio_with_parts(
                 Err(std::io::Error::other(msg))
             }
         }
+    }, |stage, mut file| {
+        let digest = if hash_stage { crate::hash::sha256_open_file(&mut file).ok() } else { None };
+        drop(file);
+        bytes = std::fs::metadata(stage)?.len();
+        before_publish(stage, digest)
     })
     .map_err(|e| failure.take().unwrap_or(Error::Io(e)))?;
-    Ok(std::fs::metadata(target)?.len())
+    Ok(bytes)
 }
 
 #[cfg(test)]
@@ -541,6 +601,33 @@ mod tests {
             archive.finish().unwrap();
             assert!(read_manifest(&path).unwrap_err().to_string().starts_with(".folio: manifest: "));
         }
+    }
+
+    #[test]
+    fn stage_fingerprint_matches_the_published_archive() {
+        let dir = std::env::temp_dir().join(format!("folio-stage-{}", crate::util::uuid_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let source = dir.join("source.idml");
+        let target = dir.join("saved.folio");
+        tiny_idml(&source);
+        let mut versions = Vec::new();
+        for reuse in [false, true] {
+            let mut checked = None;
+            let bytes = write_folio_with_fingerprint(&target, &source, &mut |_, _| Ok(PartAction::Keep),
+                &manifest(), None, None, &[], reuse, &mut |stage, digest| {
+                    assert_eq!(digest.is_some(), reuse);
+                    let reopened = crate::hash::sha256_file(stage)?;
+                    if reuse { assert_eq!(digest.as_ref(), Some(&reopened)); }
+                    checked = Some(reopened);
+                    Ok(())
+                }).unwrap();
+            let published = crate::hash::sha256_file(&target).unwrap();
+            assert_eq!(bytes, published.1);
+            assert_eq!(checked.as_ref(), Some(&published));
+            versions.push(std::fs::read(&target).unwrap());
+        }
+        assert_eq!(versions[0], versions[1]);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

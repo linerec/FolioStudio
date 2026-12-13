@@ -25,7 +25,7 @@ pub(super) fn insertion(s:&mut Story,a:&Atom,ix:&Index)->Result<Vec<Atom>,EditEr
 pub(super) fn visible(mut s:Story)->Result<Story,EditError>{
     for at in (0..s.atoms.len()).rev() {
         let a=s.atoms[at].clone();
-        if !a.raw.starts_with("<Change "){continue;}
+        if !a.is_change(){continue;}
         let ix=Index::scan(&a.raw).map_err(|e|EditError::new("xml",e))?;
         let added=match ix.value(&a.raw,0,"ChangeType").as_deref(){
             Some("InsertedText")=>insertion(&mut s,&a,&ix)?,
@@ -55,9 +55,9 @@ pub(crate) fn resolve(w: &mut Work<'_>, id: &String, document: &bool, index: &i3
     for id in stories(w,id,*document) {
         let (part,ix,i,owner)=locate(w,&id)?;
         let source=w.text(&part)?;
-        if !source.contains("<Change ") {continue;}
+        if !source.contains("<Change") {continue;}
         let mut s=Story::read_mode(source,&ix,i,true)?;
-        let selected:Vec<_>=s.atoms.iter().enumerate().filter(|(_,a)|a.raw.starts_with("<Change "))
+        let selected:Vec<_>=s.atoms.iter().enumerate().filter(|(_,a)|a.is_change())
             .enumerate().filter(|(n,_)|*index<0||*n==*index as usize).map(|(_, (at,_))|at).collect();
         let mut changed=false;
         for at in selected.into_iter().rev() {

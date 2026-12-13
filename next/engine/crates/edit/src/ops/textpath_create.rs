@@ -28,8 +28,8 @@ fn attach(w: &mut Work<'_>, id: &str, press: Option<([f64; 2], f64)>, text: &str
                 folio_idml::textpath::creation_attributes_at(source, inner, reach).map_err(|(kind, message)| EditError::new(kind, message))?
             }
         };
-        let child = w.new_id();
-        let story = w.new_id();
+        let child = w.new_id()?;
+        let story = w.new_id()?;
         let mut xml = format!("<TextPath Self=\"{}\" ParentStory=\"{}\"", escape(&child), escape(&story));
         for (k, v) in attrs { xml.push_str(&format!(" {k}=\"{}\"", escape(&v))); }
         xml.push_str("/>");

@@ -23,7 +23,7 @@ fn the_os_store_keeps_reads_and_forgets() {
 #[test]
 fn the_self_test_passes_with_the_os_store() {
     if !wanted() { return; }
-    let r = super::self_test_on(true);
+    let r = super::self_test::run_on(true);
     eprintln!("self test: {}", serde_json::to_string(&r).unwrap());
     assert!(r.ok, "{r:?}");
     assert!(matches!(r.store.kind, "secretService" | "macosKeychain"), "{r:?}");

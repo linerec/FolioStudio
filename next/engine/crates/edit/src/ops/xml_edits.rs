@@ -79,10 +79,27 @@ pub(super) fn element_with(ix: &Index, t: &str, i: usize, set: &[(&str, String)]
     out
 }
 
-pub(super) fn indent_before(t: &str, at: usize) -> &str {
+pub(crate) fn indent_before(t: &str, at: usize) -> &str {
     let line = t[..at].rfind('\n').map_or(0, |p| p + 1);
     let ws = &t[line..at];
     if ws.chars().all(|c| c == '\t' || c == ' ') { ws } else { "" }
+}
+
+/// Where the line of the element at `at` starts when only blanks come before the element on it, else `at` itself: XML without line
+/// breaks keeps a new sibling next to its element (the start of the line would be in front of the root element).
+pub(crate) fn line_start(t: &str, at: usize) -> usize {
+    let line = t[..at].rfind('\n').map_or(0, |p| p + 1);
+    if t[line..at].trim().is_empty() { line } else { at }
+}
+
+/// Where the line after the element ending at `at` starts when only blanks follow the element on its line, else `at` itself.
+pub(crate) fn line_after(t: &str, at: usize) -> usize {
+    t[at..].find('\n').map(|p| at + p + 1).filter(|&next| t[at..next].trim().is_empty()).unwrap_or(at)
+}
+
+/// As [`line_start`], with the line break in front: where a removal of the element and its line starts.
+pub(super) fn line_break(t: &str, at: usize) -> usize {
+    t[..at].rfind('\n').filter(|&p| t[p..at].trim().is_empty()).unwrap_or(at)
 }
 
 /// A script label of element `i` (`Properties/Label/KeyValuePair`).

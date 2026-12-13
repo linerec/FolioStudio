@@ -530,6 +530,25 @@ mod tests {
     }
 
     #[test]
+    fn emf_keeps_the_first_metric_unit_and_restores_a_saved_unit() {
+        fn rectangle(records: &[(i32, i32)]) -> String {
+            let mut data = emf_header();
+            for &(kind, value) in records {
+                data.extend(rec(kind as u32, &ints(&[value])));
+            }
+            data.extend(rec(43, &ints(&[20, 30, 100, 120])));
+            convert(&data).unwrap().svg
+        }
+        assert_eq!(rectangle(&[]), rectangle(&[(33, 0), (17, 2), (34, -1)]));
+        for (first, second) in [(2, 3), (3, 2)] {
+            let expected = rectangle(&[(17, first)]);
+            assert_ne!(expected, rectangle(&[(17, second)]));
+            assert_eq!(expected, rectangle(&[(17, first), (17, second)]));
+            assert_eq!(expected, rectangle(&[(17, first), (33, 0), (17, 1), (17, second), (34, -1)]));
+        }
+    }
+
+    #[test]
     fn emf_stops_at_eof_or_an_incomplete_record() {
         let mut prefix = emf_header();
         prefix.extend(rec(43, &ints(&[10, 20, 100, 120])));

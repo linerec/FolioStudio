@@ -47,7 +47,7 @@ fn ranged(like: &Style, tag: &str, applied: (&str, String), attrs: &[(String, St
     let open = format!("<{tag}{}>", all.iter().map(|(k, v)| format!(" {k}=\"{}\"", crate::xml::escape(v))).collect::<String>());
     all.sort();
     let key = format!("{all:?}{properties}");
-    Style { prefix: format!("{open}{properties}{}", like.separator), suffix: like.suffix.clone(), separator: like.separator.clone(), open, properties, key }
+    Style { path: like.path.clone(), prefix: format!("{open}{properties}{}", like.separator), suffix: like.suffix.clone(), separator: like.separator.clone(), open, properties, key }
 }
 
 /// `<Properties>` of a paragraph range that has tab stops (the rest of InDesign's tab record as it writes it) or a list (`extra`: its
@@ -131,7 +131,7 @@ fn build(w: &mut Work<'_>, ctx: &Ctx, source: &[Paragraph], ends_with_return: bo
                     let attrs: Vec<(String, String)> = position.into_iter().map(|p| ("Position".to_owned(), p)).collect();
                     let applied = marker_style.unwrap_or_else(|| NO_CHARACTER_STYLE_ID.to_owned());
                     let marker = index_of(&mut characters, || ranged(&ctx.like_c, "CharacterStyleRange", ("AppliedCharacterStyle", applied), &attrs, String::new()));
-                    let (reference, range) = (w.new_id(), w.new_id());
+                    let (reference, range) = (w.new_id()?, w.new_id()?);
                     let raw = format!("<Endnote Self=\"{reference}\" EndnoteTextRange=\"{range}\" />");
                     // the runs with character formatting (a Word endnote's own bold, italic ...): each with its character style and range attributes
                     let rich = run.note.iter().map(|r| (r.text.clone(), r.char_style.as_deref().map_or_else(|| NO_CHARACTER_STYLE_ID.to_owned(), |n| style_id("CharacterStyle", n)), r.attrs.clone())).collect();
@@ -287,7 +287,7 @@ fn table_xml(w: &mut Work<'_>, ctx: &Ctx, table: &Table) -> Result<String, EditE
     let columns = table.columns.len();
     let rows = table.rows;
     let header = table.header_rows.min(rows);
-    let uid = w.new_id();
+    let uid = w.new_id()?;
     let id = format!("{}i{}", ctx.story, &uid[1..]);
     let ind = "\t\t\t\t";
     let mut s = format!(

@@ -19,7 +19,7 @@ pub enum Level {
     Graphic,
 }
 
-const ORDER: [&str; 4] = ["TransparencySetting", "StrokeTransparencySetting", "FillTransparencySetting", "ContentTransparencySetting"];
+pub(crate) const ORDER: [&str; 4] = ["TransparencySetting", "StrokeTransparencySetting", "FillTransparencySetting", "ContentTransparencySetting"];
 /// A level element's children, in the order InDesign writes them (as in its Preferences).
 pub(super) const CHILDREN: [&str; 10] = ["BlendingSetting", "DropShadowSetting", "FeatherSetting", "InnerShadowSetting", "OuterGlowSetting",
     "InnerGlowSetting", "BevelAndEmbossSetting", "SatinSetting", "DirectionalFeatherSetting", "GradientFeatherSetting"];
@@ -58,7 +58,7 @@ pub(super) struct Group {
 }
 
 /// `BlendingSetting` attributes in the order InDesign writes them (fx-isolate-knockout).
-const BLENDING_ORDER: [&str; 4] = ["BlendMode", "Opacity", "KnockoutGroup", "IsolateBlending"];
+pub(super) const BLENDING_ORDER: [&str; 4] = ["BlendMode", "Opacity", "KnockoutGroup", "IsolateBlending"];
 
 pub(super) fn set_blending(w: &mut Work<'_>, ids: &[String], level: Level, opacity: Option<f64>, mode: Option<&str>, group: Group) -> Result<(), EditError> {
     if level != Level::Object && (group.isolate.is_some() || group.knockout.is_some()) {
@@ -150,7 +150,7 @@ pub(super) fn child_edit(ix: &Index, t: &str, owner: usize, level: &str, child: 
             // before the first child that comes after it, else at the end
             let next = ix.children(e).iter().copied().find(|&c| rank(ix.local(t, c)) > rank(child));
             let at = next.map_or(n.close_start, |c| ix.nodes[c].start);
-            let line = t[..at].rfind('\n').map(|k| k + 1).filter(|&start| t[start..at].trim().is_empty()).unwrap_or(at);
+            let line = line_start(t, at);
             Some((line..line, format!("{ind}\t{text}\n")))
         }
         (None, _) => {
@@ -167,7 +167,7 @@ pub(super) fn child_edit(ix: &Index, t: &str, owner: usize, level: &str, child: 
             };
             let block = format!("{ind}<{level}>\n{ind}\t{text}\n{ind}</{level}>\n");
             let end = before.last().map_or(ix.nodes[owner].open_end, |&c| ix.nodes[c].end);
-            let at = t[end..].find('\n').map(|k| end + k + 1).filter(|&next| t[end..next].trim().is_empty()).unwrap_or(end);
+            let at = line_after(t, end);
             Some((at..at, block))
         }
     }

@@ -17,6 +17,20 @@ function* scalarRanges(text: string, segmenter: Intl.Segmenter) {
 
 type BoundaryUnit = 'character' | 'word';
 
+/** A paragraph includes its closing CR. A trailing CR starts an empty paragraph. */
+export function paragraphRangeAt(text: string, at: number) {
+  let start = 0;
+  let end = 0;
+  for (const character of text) {
+    end++;
+    if (character === '\r') {
+      if (end > at) break;
+      start = end;
+    }
+  }
+  return { start, end };
+}
+
 function* cursorStops(text: string, unit: BoundaryUnit) {
   if (unit === 'character') {
     yield 0;
@@ -29,7 +43,11 @@ function* cursorStops(text: string, unit: BoundaryUnit) {
 }
 
 /** Moving and deleting by word both stop at the start of a word. */
-export function textBoundary(text: string, at: number, unit: BoundaryUnit, direction: -1 | 1) {
+export function textBoundary(text: string, at: number, unit: BoundaryUnit | 'paragraph', direction: -1 | 1) {
+  if (unit === 'paragraph') {
+    // At a paragraph start, moving back uses the paragraph immediately to its left.
+    return direction < 0 ? paragraphRangeAt(text, at - 1).start : paragraphRangeAt(text, at).end;
+  }
   let previous = 0;
   for (const stop of cursorStops(text, unit)) {
     if (direction < 0 && stop >= at) return previous;

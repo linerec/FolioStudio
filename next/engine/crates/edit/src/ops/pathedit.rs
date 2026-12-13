@@ -430,7 +430,7 @@ pub(crate) fn cut_point(w: &mut Work<'_>, id: &str, path: &usize, index: &usize)
     let span = element_span(&tg.ix, &tg.t, first_path);
     let whole = tg.ix.nodes[tg.i].clone();
     let element = &tg.t[whole.start..whole.end];
-    let new_id = w.new_id();
+    let new_id = w.new_id()?;
     let rel = span.start - whole.start..span.end - whole.start;
     let copy = format!("{}{}{}", &element[..rel.start], compound::path_xml(&tg.pts[index..], false, &ind), &element[rel.end..])
         .replacen(&format!("Self=\"{id}\""), &format!("Self=\"{new_id}\""), 1);
@@ -510,7 +510,7 @@ pub(super) fn replace_with_pieces(w: &mut Work<'_>, id: &str, path: usize, piece
             let span = element_span(&tg.ix, &tg.t, first_path);
             let whole = tg.ix.nodes[tg.i].clone();
             let element = &tg.t[whole.start..whole.end];
-            let new_id = w.new_id();
+            let new_id = w.new_id()?;
             let rel = span.start - whole.start..span.end - whole.start;
             let copy = format!("{}{}{}", &element[..rel.start], compound::path_xml(second, false, &ind), &element[rel.end..])
                 .replacen(&format!("Self=\"{id}\""), &format!("Self=\"{new_id}\""), 1);

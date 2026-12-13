@@ -100,9 +100,7 @@ fn bring_numbering_lists(w: &mut Work<'_>, names: &[String]) -> Result<(), EditE
         let element = format!("<NumberingList Self=\"{}\" Name=\"{}\" ContinueNumbersAcrossStories=\"false\" ContinueNumbersAcrossDocuments=\"false\" />", escape(&id), escape(name));
         match (0..ix.nodes.len()).rfind(|&i| ix.local(&t, i) == "NumberingList") {
             Some(last) => {
-                let start = ix.nodes[last].start;
-                let line = t[..start].rfind('\n').map_or(0, |p| p + 1);
-                let indent = t[line..start].to_owned();
+                let indent = indent_before(&t, ix.nodes[last].start);
                 let at = ix.nodes[last].end;
                 w.splice(DM, vec![(at..at, format!("\n{indent}{element}"))])?;
             }
@@ -131,11 +129,7 @@ fn bring_kinsoku(w: &mut Work<'_>) -> Result<(), EditError> {
     let t = w.text(DM)?.to_owned();
     let ix = Index::scan(&t).map_err(|e| EditError::new("xml", e))?;
     let fonts = (0..ix.nodes.len()).find(|&i| ix.local(&t, i) == "Fonts").ok_or_else(|| EditError::new("unsupported", "designmap has no Fonts part"))?;
-    let indent = {
-        let start = ix.nodes[fonts].start;
-        let line = t[..start].rfind('\n').map_or(0, |p| p + 1);
-        t[line..start].to_owned()
-    };
+    let indent = indent_before(&t, ix.nodes[fonts].start);
     let missing: String = KINSOKU
         .iter()
         .filter(|e| ix.by_self(&t, e.split('"').nth(1).unwrap_or_default()).is_none())

@@ -47,6 +47,7 @@ pub struct Summary {
     pub ok: usize,
     pub changed: usize,
     pub moved: usize,
+    pub pending: usize,
     pub missing: usize,
     pub not_in_project: usize,
     /// Links that resolve to a project file (of those with a path).
@@ -163,12 +164,33 @@ fn hash_all(index: &mut HashIndex, jobs: Vec<(usize, RelPath, PathBuf)>) -> Vec<
 
 /// Resolves every reference of the `.folio` at `file`.
 pub fn resolve(file: &Path) -> Result<Opened, Error> {
+    resolve_from(file, file)
+}
+
+/// Resolve a recovered package against its original project and document path.
+pub fn resolve_from(file: &Path, package: &Path) -> Result<Opened, Error> {
+    resolve_package(file, package, false)
+}
+
+/// Interactive opening leaves hashing of placed graphics to the project worker.
+pub fn resolve_interactive(file: &Path) -> Result<Opened, Error> {
+    resolve_interactive_from(file, file)
+}
+
+/// Read the working package while resolving references in the original document's project.
+pub fn resolve_interactive_from(file: &Path, package: &Path) -> Result<Opened, Error> {
+    resolve_package(file, package, true)
+}
+
+fn resolve_package(file: &Path, package: &Path, interactive: bool) -> Result<Opened, Error> {
+    let original = file == package;
     let started = Instant::now();
     let file = std::path::absolute(file).unwrap_or_else(|_| file.to_path_buf());
     let file = folio_links::uri::resolve_native(&file).unwrap_or(file);
+    let package = if original { &file } else { package };
     let project = crate::manifest::open(&file).map_err(|_| Error::NotInProject(file.clone()))?;
     let rel = paths::relative_to_root(&project.root, &file).map_err(Error::Path)?;
-    let (manifest, _) = format::read_manifest(&file).map_err(Error::Format)?;
+    let (manifest, _) = format::read_manifest(package).map_err(Error::Format)?;
     let mut warnings = Vec::new();
     if manifest.project != project.file.id {
         warnings.push(format!(
@@ -200,7 +222,11 @@ pub fn resolve(file: &Path) -> Result<Opened, Error> {
                     refs[i].state = "ok";
                     continue;
                 }
-                jobs.push((i, p.clone(), f));
+                if interactive && r.kind == RefKind::Link && !manifest.pins.iter().any(|pin| pin.reference == r.id) {
+                    refs[i].state = "pending";
+                } else {
+                    jobs.push((i, p.clone(), f));
+                }
             }
             None => refs[i].state = "missing",
         }
@@ -212,7 +238,7 @@ pub fn resolve(file: &Path) -> Result<Opened, Error> {
         digest.insert(i, (sha, size));
     }
     for (i, r) in manifest.references.iter().enumerate() {
-        if refs[i].file.is_none() || r.extra.contains_key("document") {
+        if refs[i].file.is_none() || refs[i].state == "pending" || r.extra.contains_key("document") {
             continue;
         }
         match digest.get(&i) {
@@ -259,6 +285,27 @@ pub fn resolve(file: &Path) -> Result<Opened, Error> {
             }
         }
     }
+    let bindings = crate::named_locations::load(&project);
+    for (r, state) in manifest.references.iter().zip(&mut refs) {
+        let Some(portable) = crate::named_locations::portable(r) else { continue };
+        let file = bindings.as_ref().map_err(|_| "unconfigured").and_then(|b| b.resolve(portable));
+        match file {
+            Ok(path) if interactive => {
+                state.state = if path.metadata().is_ok_and(|m| r.bytes.is_some_and(|b| b != m.len())) { "changed" } else { "pending" };
+                state.file = Some(path);
+            }
+            Ok(path) => match crate::hash::sha256_file(&path) {
+                Ok((sha, bytes)) => {
+                    index.stats.hashed += 1;
+                    index.stats.hashed_bytes += bytes;
+                    state.state = if r.bytes == Some(bytes) && r.sha256.as_ref() == Some(&sha) { "ok" } else { "changed" };
+                    state.file = Some(path);
+                }
+                Err(_) => state.state = "missing",
+            },
+            Err(reason) => state.state = reason,
+        }
+    }
     for st in &mut refs {
         if let Some(f) = &st.file
             && let Ok(m) = std::fs::metadata(f)
@@ -275,7 +322,8 @@ pub fn resolve(file: &Path) -> Result<Opened, Error> {
             "ok" => summary.ok += 1,
             "changed" => summary.changed += 1,
             "moved" => summary.moved += 1,
-            "missing" => summary.missing += 1,
+            "pending" => summary.pending += 1,
+            "missing" | "unconfigured" => summary.missing += 1,
             _ => summary.not_in_project += 1,
         }
         if r.kind == RefKind::Link && r.path.is_some() {
@@ -300,7 +348,7 @@ pub fn resolve(file: &Path) -> Result<Opened, Error> {
     }
     summary.pins_changed = pin_changes.len();
 
-    let reader = reader_data(&file, &manifest, &refs, &mut warnings);
+    let reader = reader_data(package, &manifest, &refs, &mut warnings);
     summary.resolve_ms = started.elapsed().as_secs_f64() * 1000.0;
     Ok(Opened { project, file, rel, manifest, refs, summary, pin_changes, warnings, reader })
 }
@@ -325,12 +373,13 @@ fn reader_data(file: &Path, m: &DocManifest, refs: &[RefState], warnings: &mut V
         let o = match (&st.file, st.state) {
             // a file that was not the one InDesign placed: keep InDesign's record, so the
             // panel (and InDesign after export) shows it as modified
-            (Some(f), "ok" | "moved") if modified_at_import => LinkOverride { uri: paths::file_uri(f), stamp: None },
+            (Some(f), "ok" | "moved" | "pending") if modified_at_import => LinkOverride { uri: paths::file_uri(f), stamp: None },
             // the same content: the panel shows it as found and unchanged
-            (Some(f), "ok" | "moved") => LinkOverride { uri: paths::file_uri(f), stamp: Some((st.size, st.mtime)) },
+            (Some(f), "ok" | "moved" | "pending") => LinkOverride { uri: paths::file_uri(f), stamp: Some((st.size, st.mtime)) },
             // other content at the path: shown as modified
             (Some(f), _) => LinkOverride { uri: paths::file_uri(f), stamp: Some((r.bytes, Some(0.0))) },
             // not in the project: the original location, as a hint only
+            (None, _) if crate::named_locations::portable(r).is_some() => LinkOverride { uri: format!("folio:ref/{}", r.id), stamp: None },
             (None, _) => LinkOverride { uri: r.hint.clone().unwrap_or_default(), stamp: None },
         };
         data.links.insert(link_self.clone(), o);

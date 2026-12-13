@@ -67,7 +67,7 @@ pub(crate) fn sync(w: &mut Work<'_>, kinds: &[String], parts: &BTreeMap<String, 
             if tag == "TOCStyle" { xml = styles_present_first(w, &xml)?; }
             let old_id = ix.attr(t, i, "Self").unwrap_or_default();
             let id = existing.and_then(|j| tx.attr(&target, j, "Self")).map(str::to_owned)
-                .unwrap_or_else(|| if tag == "CrossReferenceFormat" { w.new_id() } else { old_id.to_owned() });
+                .map(Ok).unwrap_or_else(|| if tag == "CrossReferenceFormat" { w.new_id() } else { Ok(old_id.to_owned()) })?;
             // Keep existing references valid and allocate every nested object's identity locally. A replaced definition keeps its
             // nested ids when it has as many as the source's (so a second synchronization writes the same bytes).
             let ex = scan(&xml)?;
@@ -79,7 +79,7 @@ pub(crate) fn sync(w: &mut Work<'_>, kinds: &[String], parts: &BTreeMap<String, 
             let mut at = 0;
             for j in 0..ex.nodes.len() {
                 if let Some(old) = ex.attr(&xml, j, "Self") {
-                    let new = if j == 0 { id.clone() } else if reuse { at += 1; kept[at - 1].clone() } else if let Some(suffix) = old.strip_prefix(old_id) { format!("{id}{suffix}") } else { w.new_id() };
+                    let new = if j == 0 { id.clone() } else if reuse { at += 1; kept[at - 1].clone() } else if let Some(suffix) = old.strip_prefix(old_id) { format!("{id}{suffix}") } else { w.new_id()? };
                     edits.push(attr_edit(&ex, &xml, j, "Self", &crate::xml::unescape(&new)));
                 }
             }

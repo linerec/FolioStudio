@@ -18,6 +18,9 @@ export type PanelId = keyof typeof panelSpec.panels;
 /** Panel titles, icons and initial sizes. */
 export const PANEL_META: Record<PanelId, { title: string; icon: string; width: number; height: number }> = {
   properties: { get title() { return tr('속성'); }, icon: 'transform', width: 310, height: 520 },
+  versionHistory: { get title() { return tr('버전 기록'); }, icon: 'history', width: 330, height: 480 },
+  collaboration: { get title() { return tr('협업 현황'); }, icon: 'project', width: 310, height: 400 },
+  collabConflicts: { get title() { return tr('충돌 해결'); }, icon: 'project', width: 310, height: 360 },
   ...EDITORIAL_PANELS,
   ...HYPERLINK_PANELS,
   pathfinder: { get title() { return tr('패스파인더'); }, icon: 'transform', width: 250, height: 240 },
@@ -58,6 +61,7 @@ export const PANEL_META: Record<PanelId, { title: string; icon: string; width: n
   ...PDF_COMMENT_PANELS,
   ...DATA_MERGE_PANELS,
   ...MATH_PANELS,
+  projectAssets: { get title() { return tr('프로젝트 자산'); }, icon: 'links', width: 460, height: 510 },
   // the Folio workspace's two views (uix-d2): docked like any panel, the explorer above the tools in the left area to begin with
   ai: { get title() { return tr('AI'); }, icon: 'chat', width: 340, height: 520 },
   explorer: { get title() { return tr('탐색기'); }, icon: 'folder', width: 280, height: 520 },

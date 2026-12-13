@@ -45,3 +45,29 @@ for (const [text, characters, words, ends] of cases) {
   }
 }
 console.log(cases.length + ' text cases, ' + positions + ' scalar positions passed');
+
+// Selection includes the CR. A final CR starts one more (empty) paragraph.
+const paragraphCases = [
+  ['', [0]],
+  ['😀한', [0]],
+  ['\r\r', [0, 1, 2]],
+  ['😀한\r\r끝\r', [0, 3, 4, 6]],
+  ['\r한글\r👩🏽‍💻', [0, 1, 4]],
+  ['A\nB\u2029C\r\nD', [0, 6]],
+];
+let paragraphPositions = 0;
+for (const [text, starts] of paragraphCases) {
+  const length = Array.from(text).length;
+  for (let at = 0; at <= length; at++) {
+    const where = JSON.stringify(text) + ' at ' + at;
+    const previous = starts.filter(start => start < at).at(-1) ?? 0;
+    const current = starts.filter(start => start <= at).at(-1);
+    const next = starts.find(start => start > at) ?? length;
+    assert.equal(api.textBoundary(text, at, 'paragraph', -1), previous, where);
+    assert.equal(api.textBoundary(text, at, 'paragraph', 1), next, where);
+    const { start, end } = api.paragraphRangeAt(text, at);
+    assert.deepEqual([start, end], [current, next], where);
+    paragraphPositions++;
+  }
+}
+console.log(paragraphCases.length + ' paragraph cases, ' + paragraphPositions + ' scalar positions passed');

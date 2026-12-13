@@ -26,12 +26,16 @@ impl<'a> PlannedFiles<'a> {
         }
     }
 
-    pub(super) fn unique_name(&mut self, dir: &RelPath, wanted: &str) -> String {
+    /// Reserve the destination and record the original name before content deduplication.
+    pub(super) fn reserve_destination(&mut self, dir: &RelPath, wanted: &str) -> (RelPath, Option<String>) {
         let (name, changed) = self.names.unique(self.root, dir, wanted);
+        let dest = dir.join(&name).unwrap();
         if changed {
-            self.renamed.push(Renamed { from: wanted.to_owned(), to: name.clone() });
+            self.renamed.push(Renamed { from: wanted.to_owned(), to: name });
+            (dest, Some(recorded_name(wanted)))
+        } else {
+            (dest, None)
         }
-        name
     }
 
     /// Returns the item index and whether this call added it.
@@ -52,9 +56,8 @@ impl<'a> PlannedFiles<'a> {
                 Ok(rel) => (Src::Keep(rel.clone()), rel, None),
                 Err(_) => {
                     let disk = file_name(path);
-                    let name = files.unique_name(files.assets, &disk);
-                    let original = (name != disk).then(|| recorded_name(&disk));
-                    (Src::Copy(path.to_owned()), files.assets.join(&name).unwrap(), original)
+                    let (dest, original) = files.reserve_destination(files.assets, &disk);
+                    (Src::Copy(path.to_owned()), dest, original)
                 }
             };
             let status = if recorded_size.is_some_and(|size| size != bytes) { "modified" } else { "found" };

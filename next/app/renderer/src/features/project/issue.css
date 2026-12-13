@@ -1,0 +1,6 @@
+.issue-preview fieldset { min-width: 0; }
+.issue-pages { display: grid; grid-template-columns: repeat(auto-fill, minmax(47px, 1fr)); gap: 5px; max-height: 190px; overflow: auto; padding: 3px; }
+.issue-pages button { display: grid; justify-items: center; gap: 2px; padding: 3px; background: transparent; border: 1px solid transparent; color: inherit; }
+.issue-pages button[aria-pressed=true] { border-color: Highlight; background: Highlight; color: HighlightText; }
+.issue-pages svg { width: 36px; height: 46px; border: 1px solid #919aa6; }
+.issue-preview label { display: flex; align-items: center; gap: 8px; margin-block: 4px; }

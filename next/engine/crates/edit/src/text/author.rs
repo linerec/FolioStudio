@@ -21,3 +21,19 @@ pub(super) fn reference(w: &mut Work<'_>, user: &str) -> Result<String, EditErro
     w.splice("designmap.xml",vec![(at..at,raw)])?;
     Ok(id)
 }
+
+/// A partial story can reuse a reference that the host supplied in that story. A new
+/// author travels by name until the host has a document-local reference for that name.
+pub(super) fn change_reference(w: &mut Work<'_>, owner: &str, user: &str) -> Result<String, EditError> {
+    if !w.ed.partial_stories.contains(owner) {
+        return reference(w, user);
+    }
+    let (part, ix, root, _) = locate(w, owner)?;
+    let xml = w.text(&part)?;
+    Ok((root + 1..ix.nodes.len())
+        .take_while(|&i| ix.nodes[i].start < ix.nodes[root].end)
+        .filter(|&i| ix.local(xml, i) == "Change"
+            && ix.value(xml, i, "UserName").is_some_and(|n| n.trim_start_matches("$ID/") == user.trim_start_matches("$ID/")))
+        .find_map(|i| ix.value(xml, i, "AppliedDocumentUser"))
+        .unwrap_or_default())
+}

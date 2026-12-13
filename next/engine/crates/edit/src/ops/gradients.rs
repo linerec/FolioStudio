@@ -41,7 +41,7 @@ pub(super) fn create(w: &mut Work<'_>, p: &NewGradient) -> Result<(), EditError>
     name_available(w, &p.name)?;
     let id = swatches::self_of("Gradient", &p.name);
     let slot = swatches::add_slot(w, &id)?;
-    let stem = w.new_id();
+    let stem = w.new_id()?;
     let stops = p.stops.iter().enumerate().map(|(i, s)| format!("\n\t\t{}", stop_xml(&format!("{stem}GradientStop{i:x}"), s, i == 0))).collect::<String>();
     let xml = format!("<Gradient Self=\"{}\" Type=\"{}\" Name=\"{}\" ColorEditable=\"true\" ColorRemovable=\"true\" Visible=\"true\" SwatchCreatorID=\"7937\" SwatchColorGroupReference=\"{}\">{stops}\n\t</Gradient>", escape(&id), p.kind, escape(&p.name), escape(&slot));
     swatches::insert(w, "Gradient", &id, &xml, "StrokeStyle")
@@ -58,7 +58,7 @@ pub(super) fn edit(w: &mut Work<'_>, p: &EditGradient) -> Result<(), EditError> 
     if let Some(kind) = &p.kind { edits.push(attr_edit(&ix, &t, i, "Type", kind)); }
     if let Some(stops) = &p.stops {
         let old = ix.named(&t, i, "GradientStop");
-        let stem = old.first().and_then(|&k| ix.attr(&t, k, "Self")).and_then(|id| id.split_once("GradientStop")).map(|(s, _)| s.to_owned()).unwrap_or_else(|| w.new_id());
+        let stem = old.first().and_then(|&k| ix.attr(&t, k, "Self")).and_then(|id| id.split_once("GradientStop")).map(|(s, _)| s.to_owned()).map(Ok).unwrap_or_else(|| w.new_id())?;
         for (n, &k) in old.iter().enumerate() {
             if let Some(s) = stops.get(n) {
                 edits.push(attr_edit(&ix, &t, k, "StopColor", &s.color));
@@ -92,6 +92,40 @@ fn rename(w: &mut Work<'_>, id: &str, name: &str) -> Result<(), EditError> {
     let (t, ix) = swatches::scan(w, "designmap.xml")?;
     let edits = swatches::slots(&ix, &t)?.iter().filter(|(_, _, r)| r == id).map(|(k, _, _)| attr_edit(&ix, &t, *k, "SwatchItemRef", &new)).collect();
     w.splice("designmap.xml", edits)
+}
+
+pub(super) fn default_line(bounds: [f64; 4], outset: f64, radial: bool) -> (String, String) {
+    let [left, top, right, bottom] = bounds;
+    if radial {
+        (geom::pair(((left + right) / 2.0, (top + bottom) / 2.0)),
+         geom::num((right - left).max(bottom - top) / 2.0 + outset))
+    } else {
+        (geom::pair((left - outset, bottom + outset)), geom::num(right - left + 2.0 * outset))
+    }
+}
+
+pub(super) fn fill_line(w: &Work<'_>, ix: &Index, t: &str, i: usize, fill: &str) -> Option<(String, String)> {
+    let old = ix.value(t, i, "FillColor").or_else(|| style_attr(w, ix, t, i, "FillColor", "EnableFill"));
+    let old = old.as_deref().unwrap_or("");
+    if old == fill || !(old.starts_with("Gradient/") || fill.starts_with("Gradient/")) {
+        return None;
+    }
+    let (resources, index) = swatches::scan(w, GRAPHIC).ok()?;
+    let kind = |id: &str| {
+        let node = index.by_self(&resources, id)?;
+        (index.local(&resources, node) == "Gradient").then(|| index.attr(&resources, node, "Type").unwrap_or("Linear"))
+    };
+    let previous = kind(old);
+    let next = kind(fill);
+    if previous == next {
+        return None;
+    }
+    if let Some(kind) = next {
+        let bounds = path_bounds_of(ix, t, i, true)?;
+        Some(default_line(bounds, stroke_outset(w, ix, t, i), kind == "Radial"))
+    } else {
+        Some(("0 0".into(), "0".into()))
+    }
 }
 
 pub(super) fn geometry(w: &mut Work<'_>, p: &color_commands::SetGradientGeometry) -> Result<(), EditError> {

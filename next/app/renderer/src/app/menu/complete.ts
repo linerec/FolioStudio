@@ -12,14 +12,23 @@ import { applyShortcuts } from '../../features/preferences/shortcuts';
 import { NOT_YET, READ_ONLY } from '../menuDefaults';
 
 function registerPanelCommands(h: Handlers, {
-  dock, doc, pageEditing, textSelection, selection, store, current, allHidden, setAllHidden, flash, workbench,
+  dock, doc, setHistoryScope, pageEditing, textSelection, selection, store, current, allHidden, setAllHidden, flash, workbench,
 }: AppContext) {
   // the menu items of the panels that need the panel's own state (ui/panelbus.ts): on while the panel is open and offers them
   for (const id of declaredPanelCommands()) { const o = panelCommand(id); h[id] = o ? { run: () => panelCommand(id)?.run(), checked: o.checked } : {}; }
   for (const id of Object.keys(PANEL_META) as PanelId[]) {
     h[`panel.${id}`] = { run: () => dock.show(id), checked: dock.isOpen(id) };
   }
-  const askSelection = (fromCanvas = false) => {
+  h['panel.versionHistory']={label:tr('버전 기록'),checked:dock.isOpen('versionHistory'),run:()=>{setAllHidden(false);setHistoryScope(undefined);dock.show('versionHistory');}};
+  for(const target of ['page','object']){
+    const page=doc?.pages.find(p=>pageEditing.ids.includes(pageEditing.idOf(p)))?.id;
+    const object=selection[0]?.id;
+    h['history.show.'+target]={label:tr('버전 기록 보기'),run:doc?.folio&&(target==='page'?page:object)?()=>{
+      setHistoryScope({document:doc.folio!.document.id,...(target==='page'?{page}:{object})});
+      setAllHidden(false);dock.show('versionHistory',false);
+    }:undefined};
+  }
+  const referenceSelection = (fromCanvas = false) => {
     let specs:Spec[];
     if (!fromCanvas && document.activeElement?.closest('.pp-page')) {
       specs=(doc?.pages??[]).filter(p=>pageEditing.ids.includes(pageEditing.idOf(p))).map(p=>({kind:'page',page:p.index}));
@@ -28,8 +37,13 @@ function registerPanelCommands(h: Handlers, {
       specs=[{kind:'text',story,page:selection.find(s=>findItem(store.peek(s.page),s.id)?.item.text?.story===story)?.page??current,
         start:Math.min(start,end),end:Math.max(start,end)}];
     } else specs=selection.map(s=>({kind:'objects',page:s.page,ids:[s.id]}));
-    askDocument(specs);
+    return specs;
   };
+  const askSelection=(fromCanvas=false)=>askDocument(referenceSelection(fromCanvas));
+  h['collab.addReference']={label:tr('대화에 넣기'),run:()=>{
+    const specs=referenceSelection(true);
+    window.dispatchEvent(new CustomEvent('folio-team-reference',{detail:specs.length?specs:[{kind:'page',page:current}]}));
+  }};
   h['ai.askSelection']={label:tr('AI에게 묻기'),run:()=>askSelection(true)};
   h['panel.ai'] = { run: askSelection, checked: !allHidden && dock.showing('ai') };
   h['ai.showComposer']={run:()=>{

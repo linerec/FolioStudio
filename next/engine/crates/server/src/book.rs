@@ -63,17 +63,19 @@ fn write_all(root: &Path, book_path: &str, docs: &[Doc], edited: &BTreeMap<usize
             return Err(format!("document_open: {}", docs[*i].entry.path));
         }
     }
-    let mut originals: Vec<(PathBuf, Vec<u8>)> = Vec::new();
+    let mut originals: Vec<(PathBuf, Vec<u8>, String)> = Vec::new();
     let mut hashes = Vec::new();
-    let restore = |originals: &[(PathBuf, Vec<u8>)]| {
-        for (file, bytes) in originals.iter().rev() {
-            let _ = atomic::write_bytes(file, bytes);
+    let restore = |originals: &[(PathBuf, Vec<u8>, String)]| {
+        for (file, bytes, published) in originals.iter().rev() {
+            let _ = atomic::write_file_checked(file, &mut |out| std::io::Write::write_all(out, bytes),
+                &mut |_| hash::require_disk(file, Some(published)));
         }
     };
     for (i, touched) in &changed {
         let doc = &docs[*i];
         let result = (|| -> Result<String, String> {
-            originals.push((doc.file.clone(), std::fs::read(&doc.file).map_err(|e| e.to_string())?));
+            let backup = std::fs::read(&doc.file).map_err(|e| e.to_string())?;
+            if hash::sha256_bytes(&backup) != doc.entry.sha256 { return Err("documentChangedOnDisk".into()); }
             let (mut manifest, _) = format::read_manifest(&doc.file).map_err(|e| e.to_string())?;
             manifest.saved = folio_project::util::now_rfc3339();
             let report = read_part(&doc.file, format::REPORT_PART);
@@ -86,8 +88,13 @@ fn write_all(root: &Path, book_path: &str, docs: &[Doc], edited: &BTreeMap<usize
                 })
             };
             // the saved lines are the composed text of the old numbers: they are made again when the document opens
-            format::write_folio_with_parts(&doc.file, &doc.file, &mut action, &manifest, None, report.as_deref(), &added).map_err(|e| e.to_string())?;
-            Ok(hash::sha256_file(&doc.file).map_err(|e| e.to_string())?.0)
+            let mut published = String::new();
+            format::write_folio_checked(&doc.file, &doc.file, &mut action, &manifest, None, report.as_deref(), &added, &mut |stage| {
+                published = hash::sha256_file(stage)?.0;
+                hash::require_disk(&doc.file, Some(&doc.entry.sha256))
+            }).map_err(|e| e.to_string())?;
+            originals.push((doc.file.clone(), backup, published.clone()));
+            Ok(published)
         })();
         match result {
             Ok(sha) => hashes.push((doc.entry.id.clone(), sha)),

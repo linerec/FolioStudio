@@ -353,7 +353,7 @@ pub fn resolve_for(req: &mut Value, s: Option<&crate::Session>, ai_files: Option
         let input = attached::reads::input_file(&cmd);
         let root = match project_root(s) {
             Ok(root) => root,
-            Err(e) if input.is_some() || cmd == "projectInfo" => return Err(e.into()),
+            Err(e) if input.is_some() || matches!(cmd.as_str(), "projectInfo" | "projectAssets") => return Err(e.into()),
             Err(_) => {
                 if cmd == "pdfPresets" { req["action"] = json!("list"); }
                 return Ok(None);
@@ -368,7 +368,7 @@ pub fn resolve_for(req: &mut Value, s: Option<&crate::Session>, ai_files: Option
         match cmd.as_str() {
             "preflightProfileFile" => req["action"] = json!("import"),
             "pdfPresets" => { req["action"] = json!("list"); req["project"] = json!(&root); }
-            "projectInfo" => req["path"] = json!(&root),
+            "projectInfo" | "projectAssets" => req["path"] = json!(&root),
             _ => {}
         }
         let Checked { boundary, used, .. } = checked;
@@ -393,7 +393,18 @@ pub fn resolve_for(req: &mut Value, s: Option<&crate::Session>, ai_files: Option
             }
             req["path"] = json!(native.to_string_lossy());
         }
+        "projectMergeAssets" => {
+            if req["undo"] != true { checked.existing(text(req,"keep")?, &[])?; }
+            req["path"] = json!(&root);
+        }
         "save" => {}
+        "history.saveAsCopy" => {
+            if let Some(path) = req["path"].as_str() { checked.output(path, "folio", false)?; }
+        }
+        "history.release" => {
+            if let Some(path) = req["path"].as_str() { checked.output(path, "pdf", false)?; }
+            if let Some(dir) = req["dir"].as_str() { checked.new_folder(dir)?; }
+        }
         "saveCopy" => { let path = checked.output(text(req, "path")?, "folio", false)?; req["path"] = json!(path.to_string_lossy()); }
         "exportIdml" => { let path = checked.output(text(req, "path")?, "idml", true)?; req["path"] = json!(path.to_string_lossy()); }
         "export" => { let path = checked.output(text(req, "path")?, "pdf", true)?; req["path"] = json!(path.to_string_lossy()); }
@@ -438,6 +449,13 @@ pub fn resolve_for(req: &mut Value, s: Option<&crate::Session>, ai_files: Option
         }
         // Load Styles…: the styles of a document of the project (the person's dialog reads the file the same way)
         "stylesFile" => { let (_, native) = checked.existing(text(req, "path")?, &["idml", "folio"])?; req["path"] = json!(native.to_string_lossy()); }
+        "issue.createFromPrevious" | "issue.preview" => {
+            checked.existing(text(req,"source")?, &["folio"])?;
+            if req["cmd"]=="issue.createFromPrevious" {
+                let target=crate::issue::target(req,&root)?;
+                checked.output(&target.path,"folio",false)?;
+            }
+        }
         "book" | "library" => book_or_library(req, &checked, &root)?,
         // stopping an import or a package takes no path
         "importCancel" | "packageCancel" => {}

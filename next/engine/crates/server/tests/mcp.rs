@@ -317,6 +317,22 @@ const SENTINEL: &str = "S3cr3t-Pw-9f1c7a2e";
 fn registry_names() -> Vec<String> { mcp::catalog::registry_names() }
 
 #[test]
+fn collaboration_recovery_and_chat_tools_respect_host_choices() {
+    let tools = mcp::catalog::attached_tools();
+    for (name, args) in [("objectLabels", json!({"ids":["frame"]})),
+                         ("collab.files.receivedAgain", json!({"document":"edition"}))] {
+        assert_eq!(tools.iter().filter(|tool| tool["name"] == name).count(), 1);
+        let request = mcp::catalog::request_for(name, &args).unwrap();
+        assert!(mcp::attached::admit(&request, false, false).is_ok(), "{name}");
+    }
+    for name in ["collab.files.markDeleted", "collab.files.undoDeletion", "chatReferenceDraft", "collab.chat.send"] {
+        assert!(tools.iter().all(|tool| tool["name"] != name), "{name}");
+        let request = mcp::catalog::request_for(name, &json!({})).unwrap();
+        assert!(mcp::attached::admit(&request, true, true).is_err(), "{name}");
+    }
+}
+
+#[test]
 fn every_registry_name_is_reviewed() {
     // A new engine command or query must be classified in bin/mcp/coverage.rs (exposed or withheld with a reason).
     let names = registry_names();
@@ -334,7 +350,7 @@ fn every_registry_name_is_reviewed() {
     }
     for group in report["attached"]["withheld"].as_array().unwrap() {
         let reason = group["reason"].as_str().unwrap();
-        assert!(["secret", "printer", "engine-process", "external-data", "gesture-only"].contains(&reason));
+        assert!(["secret", "printer", "engine-process", "external-data", "gesture-only", "privacy", "app-state"].contains(&reason));
         for name in group["names"].as_array().unwrap() {
             let name = name.as_str().unwrap();
             assert!(!published.contains(name) && decided.insert(name), "{name}");

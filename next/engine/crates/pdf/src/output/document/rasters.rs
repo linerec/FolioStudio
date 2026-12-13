@@ -1,6 +1,7 @@
 //! Writes flattened plate images and the grayscale rasters used by live effects.
 
 use super::Refs;
+use crate::output::assets::write_gray_mask;
 use crate::{effects, flatten, images};
 use pdf_writer::{Filter, Name, Pdf, Ref};
 
@@ -60,12 +61,33 @@ pub(super) fn write_effect_rasters(pdf: &mut Pdf, refs: &mut Refs, rasters: &[ef
     let raster_refs: Vec<Ref> = rasters.iter().map(|_| refs.next()).collect();
     for (i, a) in rasters.iter().enumerate() {
         let data = images::flate(&a.data, level);
-        let mut x = pdf.image_xobject(raster_refs[i], &data);
-        x.width(a.w as i32);
-        x.height(a.h as i32);
-        x.color_space().device_gray();
-        x.bits_per_component(8);
-        x.filter(Filter::FlateDecode);
+        write_gray_mask(pdf, raster_refs[i], a.w as i32, a.h as i32, &data);
     }
     raster_refs
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn effect_raster_writes_gray_samples_at_the_requested_compression_level() {
+        let alpha = effects::Alpha {
+            w: 2,
+            h: 3,
+            data: vec![0, 32, 64, 128, 192, 255],
+            rect: Default::default(),
+        };
+        let mut pdf = Pdf::new();
+        let refs = write_effect_rasters(&mut pdf, &mut Refs(0), std::slice::from_ref(&alpha), 0);
+        let doc = lopdf::Document::load_mem(&pdf.finish()).unwrap();
+        let stream = doc.get_object((refs[0].get() as u32, 0)).unwrap().as_stream().unwrap();
+        assert_eq!(stream.dict.get(b"Width").unwrap().as_i64().unwrap(), 2);
+        assert_eq!(stream.dict.get(b"Height").unwrap().as_i64().unwrap(), 3);
+        assert_eq!(stream.dict.get(b"ColorSpace").unwrap().as_name().unwrap(), b"DeviceGray");
+        assert_eq!(stream.dict.get(b"BitsPerComponent").unwrap().as_i64().unwrap(), 8);
+        assert_eq!(stream.dict.get(b"Filter").unwrap().as_name().unwrap(), b"FlateDecode");
+        assert_eq!(stream.content, images::flate(&alpha.data, 0));
+        assert_eq!(stream.decompressed_content().unwrap(), alpha.data);
+    }
 }

@@ -1,10 +1,14 @@
 //! Serializable summaries of the plan and completed project import.
 
 use super::Plan;
+use super::files::Placed;
+use crate::format::RefKind;
 use crate::paths::RelPath;
-use serde::Serialize;
 use folio_model::Document;
+use serde::Serialize;
 use serde_json::{Value, json};
+use std::borrow::Cow;
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, Default, Serialize)]
@@ -19,6 +23,7 @@ pub struct Count {
 pub struct LinkCounts {
     /// Placed links (graphics, movies, sounds).
     pub placements: usize,
+    pub reconnected: usize,
     /// Distinct linked files found.
     pub files: usize,
     /// Found inside the project: kept where they are.
@@ -52,6 +57,7 @@ pub struct FontRow {
     pub version: Option<String>,
 }
 
+/// Name reserved during planning. Content deduplication can give the manifest a different path.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Renamed {
@@ -89,13 +95,39 @@ pub struct Outcome {
     pub report: Value,
 }
 
-pub(super) fn import_report(plan: &Plan, doc: &Document, now: &str, dedup: usize, report_extra: Value) -> Value {
+/// Several faces can share one planned font file. After deduplication all their
+/// report rows must point to the file actually used for the manifest reference.
+fn completed_fonts<'a>(plan: &'a Plan, placed: &[Placed]) -> Cow<'a, [FontRow]> {
+    let mut reused = HashMap::new();
+    for (item, file) in plan.items.iter().zip(placed) {
+        if item.kind == RefKind::Font
+            && let (Some(planned), Some(actual)) = (&item.dest, &file.path)
+            && planned != actual
+        {
+            reused.insert(planned.as_str(), actual);
+        }
+    }
+    if reused.is_empty() {
+        return Cow::Borrowed(&plan.fonts);
+    }
+    let mut rows = plan.fonts.clone();
+    for row in &mut rows {
+        if row.action == "copy"
+            && let Some(path) = row.file.as_deref().and_then(|file| reused.get(file))
+        {
+            row.file = Some(path.to_string());
+        }
+    }
+    Cow::Owned(rows)
+}
+
+pub(super) fn import_report(plan: &Plan, placed: &[Placed], doc: &Document, now: &str, dedup: usize, report_extra: Value) -> Value {
     let unsupported: Vec<&String> = doc.warnings.iter().collect();
     json!({
         "format": "folio-import-report", "version": 1,
         "source": plan.source, "document": plan.document, "time": now,
         "links": plan.links, "previews": plan.previews, "embedded": plan.embedded,
-        "fonts": plan.fonts, "fontCounts": plan.font_counts, "otherFiles": plan.other_files,
+        "fonts": completed_fonts(plan, placed), "fontCounts": plan.font_counts, "otherFiles": plan.other_files,
         "renamed": plan.renamed, "longPaths": plan.long_paths, "warnings": plan.warnings,
         "warningMessages": plan.warning_messages,
         "deduplicated": dedup,

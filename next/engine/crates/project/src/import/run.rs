@@ -64,7 +64,7 @@ pub fn run(project: &Project, p: &Prepared<'_>, plan: &Plan, report_extra: Value
         (Some(d), Some(r)) => folio_idml::saved::sidecar_bytes(r, d),
         _ => None,
     };
-    let report = import_report(plan, p.doc, &now, dedup, report_extra);
+    let report = import_report(plan, &placed, p.doc, &now, dedup, report_extra);
     let manifest = DocManifest {
         format: format::FORMAT.into(),
         version: format::VERSION,
@@ -102,7 +102,7 @@ pub fn run(project: &Project, p: &Prepared<'_>, plan: &Plan, report_extra: Value
         Some(format!("{scheme}{id}"))
     };
     let mut edits = Edits { link_uris: edits_links, labels: edits_labels, document_labels: doc_label, other_uri: Some(&mut other), native_paths: true, ..Default::default() };
-    let folio_bytes = format::write_folio(
+    let folio_bytes = format::write_folio_checked(
         &target,
         p.idml,
         &mut |name, text| {
@@ -123,6 +123,8 @@ pub fn run(project: &Project, p: &Prepared<'_>, plan: &Plan, report_extra: Value
         &manifest,
         saved_lines.as_deref(),
         Some(&report_bytes),
+        &[],
+        &mut |_| hash::require_disk(&target, None),
     )
     .map_err(|e| Error::new("io", e.to_string()))?;
     let write_ms = t_write.elapsed().as_secs_f64() * 1000.0;

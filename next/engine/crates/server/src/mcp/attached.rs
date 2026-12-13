@@ -23,6 +23,11 @@ pub fn registry() -> &'static Value {
         tools.extend(folio_ai::COMMANDS.iter().map(|name| serde_json::json!({
             "name": name, "_meta": {"wire": {"cmd": name}, "risk": "withheld"}
         })));
+        tools.extend(folio_collab::net::commands::COMMANDS.iter().map(|command| serde_json::json!({
+            "name":command.name, "description":command.description,
+            "inputSchema":{"type":"object","properties":value_tools::fields(command.name).or_else(|| reads::get(command.name).map(|r| r.fields)).unwrap_or(&[]).iter().map(|k|(k.to_string(),serde_json::json!({}))).collect::<serde_json::Map<_,_>>(),"additionalProperties":false},
+            "_meta":{"wire":{"cmd":command.name},"risk":if !command.public {"withheld"} else if command.mutating() {"edit"} else {"read"}}
+        })));
         registry
     })
 }
@@ -52,7 +57,7 @@ pub const PROTOCOL: u64 = 1;
 /// Edits are the reviewed ones: arguments are ids and values inside the open document, never a path or another file.
 pub const ATTACHED: &[&str] = &[
     // the open document, its history, selection and page
-    "documentInfo", "pageItems", "editState", "undo", "redo", "viewState", "setSelection", "goToPage",
+    "documentInfo", "documentDiskState", "pageItems", "editState", "undo", "redo", "viewState", "setSelection", "goToPage",
     // the common dialogs (next/shared/dialogs.json)
     "dialogState", "openDialog", "setDialogField", "applyDialog", "cancelDialog",
     // panels and the recent list
@@ -132,8 +137,13 @@ pub struct PathTool {
 }
 
 pub const PATHS: &[PathTool] = &[
+    PathTool { name: "history.release", fields: &["name", "note", "output", "path", "dir", "preset", "pages", "links", "fonts", "pdf"], writes: true },
+    PathTool { name: "history.saveAsCopy", fields: &["version", "path"], writes: true },
+    PathTool { name: "issue.createFromPrevious", fields: &["source","folder","name","options"], writes: true },
+    PathTool { name: "issue.preview", fields: &["source"], writes: false },
+    PathTool { name: "projectMergeAssets", fields: &["keep", "undo"], writes: true },
     PathTool { name: "open", fields: &["path"], writes: false },
-    PathTool { name: "save", fields: &[], writes: true },
+    PathTool { name: "save", fields: &["expectedHash"], writes: true },
     PathTool { name: "saveCopy", fields: &["path"], writes: true },
     PathTool { name: "exportIdml", fields: &["path", "contents"], writes: true },
     PathTool { name: "export", fields: &["path", "preset", "bleed", "spreads", "marks", "markOffset", "markWeight", "customBleed", "pages"], writes: true },
@@ -303,6 +313,7 @@ pub fn admit(request: &Value, database: bool, files: bool) -> Result<(), String>
         return Ok(());
     }
     if let Some(read) = reads::get(cmd) {
+        if cmd == "history.verify" && request["repair"] == true && !files { return Err(FILES_REFUSED.into()); }
         if cmd == "textFind" { text_tools::admit_find_query(&request["query"])?; }
         for key in object.keys().map(String::as_str) {
             if matches!(key, "id" | "cmd") || read.fields.contains(&key) { continue; }

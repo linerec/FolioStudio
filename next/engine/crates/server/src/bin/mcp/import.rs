@@ -25,7 +25,7 @@ pub fn save(project: &Project, boundary: &super::boundary::Boundary, source: &Pa
     let missing = |_: &str| folio_links::LinkStatus::Missing;
     let prepared = folio_project::import::Prepared { source, kind: "idml",
         source_sha256: &fingerprint.0, source_bytes: fingerprint.1, idml: &stage.0,
-        reader_dir: None, reader_result: None, doc, fonts: &fonts, links: &links, resolve_uri: &missing };
+        reader_dir: None, reader_result: None, doc, fonts: &fonts, links: &links, allow_named_locations: false, resolve_uri: &missing };
     let rel = RelPath::parse(raw).map_err(|e| e.to_string())?;
     let plan = folio_project::import::plan(project, &rel, &prepared);
     // the folders the import writes to (its previews and embedded pictures): no link on the way, below the root

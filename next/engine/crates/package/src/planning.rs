@@ -124,22 +124,42 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// Link counts shared by the preview and the completed report.
+    pub(crate) fn link_counts(&self) -> Value {
+        let placements = |status: &str| self.link_rows.iter().filter(|row| row.status == status).count();
+        serde_json::json!({
+            "placed": self.link_rows.len(), "files": self.links.len(),
+            "bytes": self.links.iter().map(|link| link.copy.bytes).sum::<u64>(),
+            "found": placements("found"), "modified": placements("modified"), "missing": placements("missing"),
+            "ambiguous": placements("ambiguous"), "embedded": placements("embedded"),
+            "renamed": self.links.iter().filter(|link| link.renamed).count(),
+            "sameContent": self.links.iter().map(|link| link.same_as.len()).sum::<usize>(),
+        })
+    }
+
+    /// Counts faces by their planned status. A single file may hold several faces.
+    pub(crate) fn font_counts(&self) -> Value {
+        let faces = |status: &str| self.font_rows.iter().filter(|row| row.status == status).count();
+        serde_json::json!({
+            "used": self.font_rows.len(), "files": self.fonts.len(),
+            "copied": faces("copied"), "notCopied": faces("notCopied"), "notSelected": faces("notSelected"),
+            "missing": faces("missing"), "substituted": faces("substituted"),
+        })
+    }
+
     /// Counts for the window (dialog and result).
     pub fn counts(&self) -> Value {
-        let rows = |s: &str| self.link_rows.iter().filter(|r| r.status == s).count();
-        let fonts = |s: &str| self.font_rows.iter().filter(|r| r.status == s).count();
+        let mut links = self.link_counts();
+        links["rgb"] = self.link_rows.iter().filter(|row| row.space.as_deref() == Some("Rgb")).count().into();
+        links["lowRes"] = self.link_rows.iter().filter(|row| row.ppi.is_some_and(|ppi| ppi < LOW_PPI)).count().into();
+        links["nested"] = self.nested.len().into();
+        let mut fonts = self.font_counts();
+        fonts["bytes"] = self.fonts.iter().map(|file| file.copy.bytes).sum::<u64>().into();
+        fonts["placedNotEmbedded"] = self.placed_fonts.len().into();
         serde_json::json!({
             "document": {"name": self.document.dest, "bytes": self.document.bytes},
-            "links": {"placed": self.link_rows.len(), "files": self.links.len(), "bytes": self.links.iter().map(|l| l.copy.bytes).sum::<u64>(),
-                      "found": rows("found"), "modified": rows("modified"), "missing": rows("missing"), "ambiguous": rows("ambiguous"),
-                      "embedded": rows("embedded"), "renamed": self.links.iter().filter(|l| l.renamed).count(),
-                      "sameContent": self.links.iter().map(|l| l.same_as.len()).sum::<usize>(),
-                      "rgb": self.link_rows.iter().filter(|r| r.space.as_deref() == Some("Rgb")).count(),
-                      "lowRes": self.link_rows.iter().filter(|r| r.ppi.is_some_and(|p| p < LOW_PPI)).count(),
-                      "nested": self.nested.len()},
-            "fonts": {"used": self.font_rows.len(), "files": self.fonts.len(), "bytes": self.fonts.iter().map(|f| f.copy.bytes).sum::<u64>(),
-                      "copied": fonts("copied"), "notCopied": fonts("notCopied"), "notSelected": fonts("notSelected"),
-                      "missing": fonts("missing"), "substituted": fonts("substituted"), "placedNotEmbedded": self.placed_fonts.len()},
+            "links": links,
+            "fonts": fonts,
             "pdfName": self.pdf_name,
             "bytes": self.bytes,
             "ms": (self.ms * 10.0).round() / 10.0,

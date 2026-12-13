@@ -20,6 +20,8 @@ mod book;
 mod page_layout;
 mod sections;
 mod page_commands;
+mod issue;
+pub use issue::{IssueOptions, IssueResult};
 
 use page_xml::{scan, get, set, nums, bounds, mat, shift, element, rewrite};
 use spread::{Page, Spread};

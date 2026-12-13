@@ -29,6 +29,22 @@ pub(super) struct Request {
     pub(super) dialog_then: Option<Value>,
 }
 
+pub(super) fn settle_document(context: &Context<'_>, id: &Value, session: &mut Arc<Session>) -> bool {
+    match edit::settle(session) {
+        Ok(Some(next)) => {
+            *session = Arc::new(next);
+            *context.session.lock().expect("shared state must remain unpoisoned after each operation") = Some(session.clone());
+            true
+        }
+        Ok(None) => true,
+        Err(mut error) => {
+            error["id"] = id.clone();
+            send(context.out, error, &[]);
+            false
+        }
+    }
+}
+
 pub(super) fn self_check(context: &Context<'_>, request: Request) {
     let out = context.out;
     let font_pool = context.font_pool;
@@ -59,6 +75,15 @@ pub(super) fn open_document(context: &Context<'_>, request: Request) {
     let profiles = context.profiles;
     let Request { id, req, mcp, .. } = request;
     let path = req["path"].as_str().unwrap_or("").to_string();
+    if req["reload"] == true {
+        let mut reply = match crate::disk_change::reload(context, &path) {
+            Ok(summary) => json!({"ok": true, "type": "opened", "document": summary}),
+            Err(error) => wire::error_reply(&id, error),
+        };
+        reply["id"] = id;
+        send(out, reply, &[]);
+        return;
+    }
     let editable = req["edit"].as_bool().unwrap_or(false);
     let out2 = out.clone();
     let slot = session.clone();
@@ -76,9 +101,11 @@ pub(super) fn open_document(context: &Context<'_>, request: Request) {
         Ok(Ok(s)) => {
             let summary = s.summary.clone();
             let opened = s.source_path.clone();
+            let root = s.folio.as_ref().map(|f| f.opened.project.root.clone());
             *slot.lock().expect("shared state must remain unpoisoned after each operation") = Some(Arc::new(s));
             // the screen shows the document an attached client opened, as after its own File ▸ Open
             if mcp { send(&out2, json!({"event": "external-open", "path": opened, "detail": {"document": summary, "source": "mcp"}}), &[]); }
+            crate::asset_verification::start(root.as_deref(), &out2, true);
             send(&out2, json!({"id": id, "ok": true, "type": "opened", "document": summary}), &[]);
         }
         Ok(Err(e)) => send(&out2, wire::error_reply(&id, e), &[]),
@@ -143,9 +170,8 @@ pub(super) fn print(context: &Context<'_>, request: Request) {
         return;
     };
     // an export is never of an open preview (edit/preview.rs)
-    if req["cmd"] == "export" && let Some(n) = edit::settle(&s) {
-        s = Arc::new(n);
-        *session.lock().expect("shared state must remain unpoisoned after each operation") = Some(s.clone());
+    if req["cmd"] == "export" && !settle_document(context, &id, &mut s) {
+        return;
     }
     let out2 = out.clone();
     // off the request loop: renders keep flowing while these run
@@ -162,7 +188,7 @@ pub(super) fn print(context: &Context<'_>, request: Request) {
         };
         if req["cmd"] == "export" && header["ok"] == true {
             let written = header["result"]["path"].as_str().unwrap_or("").to_owned();
-            if mcp { send(&out2, json!({"event": "external-file", "path": s.source_path, "detail": {"kind": "export", "file": written, "source": "mcp"}}), &[]); }
+            if mcp { send(&out2, json!({"event": "external-file", "path": s.source_path, "detail": {"kind": "export", "file": written, "current": header["current"], "source": "mcp"}}), &[]); }
             else { attach_paths::person_exported(&written); }
         }
         send(&out2, header, &[]);
@@ -181,6 +207,18 @@ pub(super) fn text(context: &Context<'_>, request: Request) {
         Err(e) => wire::error_reply(&id, e),
     };
     send(out,header,&[]);
+}
+
+pub(super) fn chat_draft(context: &Context<'_>, request: Request) {
+    let Request { id, req, .. } = request;
+    let reply = serde_json::from_value::<folio_collab::model::chat::draft::Draft>(req)
+        .map_err(|_| "invalidReferenceSelection")
+        .and_then(|draft| draft.insert());
+    let header = match reply {
+        Ok(draft) => json!({"id":id,"ok":true,"draft":draft}),
+        Err(reason) => wire::error_reply(&id, reason),
+    };
+    send(context.out, header, &[]);
 }
 
 pub(super) fn inspect(context: &Context<'_>, request: Request) {
@@ -220,9 +258,8 @@ pub(super) fn package(context: &Context<'_>, request: Request) {
         send(out, wire::error_reply(&id, "no document open"), &[]);
         return;
     };
-    if let Some(n) = edit::settle(&s) {
-        s = Arc::new(n);
-        *session.lock().expect("shared state must remain unpoisoned after each operation") = Some(s.clone());
+    if !settle_document(context, &id, &mut s) {
+        return;
     }
     let out2 = out.clone();
     // copies run on their own threads; renders and other commands keep flowing
@@ -239,12 +276,46 @@ pub(super) fn package(context: &Context<'_>, request: Request) {
     });
 }
 
+pub(super) fn project_assets(context: &Context<'_>, request: Request) {
+    let out = context.out.clone();
+    let Request { id, req, mcp, .. } = request;
+    std::thread::spawn(move || {
+        let path = std::path::Path::new(req["path"].as_str().unwrap_or(""));
+        if req["backgroundStatus"] == true {
+            send(&out, json!({"ok":true, "id":id, "verification":crate::asset_verification::status(path)}), &[]);
+            return;
+        }
+        let verify = if !mcp && req["verifyOnOpen"] == true {
+            folio_package::fsops::lower_thread_priority();
+            folio_project::manifest::load(path).ok().and_then(|p| folio_project::named_locations::load(&p).ok())
+                .is_some_and(|settings| settings.background_verify)
+        } else { req["verify"].as_bool().unwrap_or(true) };
+        let pages = req["pages"].as_bool().unwrap_or(true);
+        let inspect = if mcp { folio_project::assets::inspect_project_only } else { folio_project::assets::inspect };
+        let verification = crate::preview_profile::asset_verification(verify);
+        let sequence = verify.then(crate::asset_verification::next_sequence);
+        let result = inspect(path, verification, pages, req["detail"].as_str());
+        let reply = match result {
+            Ok(mut inventory) => {
+                let sequence = sequence.unwrap_or_else(|| crate::asset_verification::apply(path, &mut inventory));
+                json!({"ok": true, "id": id, "inventory": inventory, "canUndo": crate::asset_actions::can_undo(path), "verification":{"sequence":sequence}})
+            }
+            Err(error) => json!({"ok": false, "id": id, "error": error}),
+        };
+        send(&out, reply, &[]);
+    });
+}
+
 pub(super) fn project(context: &Context<'_>, request: Request) {
     let out = context.out;
     let Request { id, req, mcp, .. } = request;
     let reply = if req["cmd"] == "projectCreate" { project::create(&req) } else { project::info(&req) };
     // the project the screen shows: an attached client's paths are relative to it while no document is open
-    if !mcp && req["cmd"] == "projectInfo" && reply["ok"] == true { attach_paths::screen_project(reply["project"]["root"].as_str().unwrap_or("")); }
+    if !mcp && req["cmd"] == "projectInfo" && reply["ok"] == true {
+        let path = reply["project"]["root"].as_str();
+        attach_paths::screen_project(path.unwrap_or(""));
+        crate::asset_verification::start(path.map(std::path::Path::new), out, false);
+    }
     let out2 = out.clone();
     let mut h = reply;
     h["id"] = id;
@@ -385,15 +456,15 @@ pub(super) fn save(context: &Context<'_>, request: Request) {
         return;
     };
     // what is written is never an open preview (edit/preview.rs)
-    if !(mcp && req["cmd"] == "projectStatus") && let Some(n) = edit::settle(&s) {
-        s = Arc::new(n);
-        *session.lock().expect("shared state must remain unpoisoned after each operation") = Some(s.clone());
+    if req["cmd"] != "documentDiskState" && !(mcp && req["cmd"] == "projectStatus") && !settle_document(context, &id, &mut s) {
+        return;
     }
     let out2 = out.clone();
     let profiles = profiles.clone();
     std::thread::spawn(move || {
         let reply = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match req["cmd"].as_str() {
-            Some("save") => project::save(&s),
+            Some("documentDiskState") => project::disk_state(&req, &s),
+            Some("save") => project::save(&req, &s),
             // Data Merge ▸ Export to PDF (build-c): merged in the cache, written as a PDF
             Some("dataMergeExportPdf") => datamerge::export_pdf(&req, &s, &profiles),
             // History ▸ New Document (build-c): the document as it was at a step, as a new .folio

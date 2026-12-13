@@ -26,7 +26,7 @@ fn labelled(ed:&Editor,label:&str)->String {
     panic!("missing label")
 }
 fn link(from:&str,to:Option<&str>)->Command {
-    Command::ThreadText{id:from.into(),next:to.map(str::to_owned)}
+    Command::ThreadText { id: from.into(), next: to.map(str::to_owned), expected_next: None }
 }
 fn new_frame(ed:&Editor,id:&str)->Command {
     let page=ed.parts().iter().filter(|(p,_)|p.starts_with("Spreads/"))

@@ -57,6 +57,11 @@ pub(super) fn set_paint(w: &mut Work<'_>, id: &str, fill: Option<&str>, fill_tin
         wanted.push(("StrokeWeight", "EnableStroke", geom::num(v)));
     }
     let mut edits = Vec::new();
+    if let Some((start, length)) = fill.and_then(|color| gradients::fill_line(w, &ix, &t, i, color)) {
+        edits.push(attr_edit(&ix, &t, i, "GradientFillStart", &start));
+        edits.push(attr_edit(&ix, &t, i, "GradientFillLength", &length));
+        edits.push(attr_edit(&ix, &t, i, "GradientFillAngle", "0"));
+    }
     for (name, enable, value) in wanted {
         let style = style_attr(w, &ix, &t, i, name, enable);
         if style.as_deref().is_some_and(|s| same_number(s, &value)) {

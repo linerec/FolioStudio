@@ -194,7 +194,7 @@ pub(super) fn copy_element_with(w: &mut Work<'_>, src: &Source, id: &str, keep_p
     let mut map: Vec<(String, String)> = Vec::new();
     for k in 0..cx.nodes.len() {
         if let Some(old) = cx.attr(s, k, "Self") {
-            let new = w.new_id();
+            let new = w.new_id()?;
             map.push((old.to_owned(), new));
         }
     }

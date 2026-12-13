@@ -6,18 +6,13 @@ import { t as tr } from '../i18n';
 import { textStory, type EditCommand } from '../engine';
 import type { Command } from './commands';
 import type { TableSelection } from './textedit';
+import { selectedCellRecords } from './table-selection';
 
 type Edit = (label: string, commands: EditCommand[]) => unknown;
 
-/** The cells of the selection, as the table info has them (merged cells once). */
-const chosen = (sel: TableSelection) => {
-  const [c0, r0] = sel.from, [c1, r1] = sel.to;
-  return sel.info.cells.filter((c) => c.cell[0] >= c0 && c.cell[0] <= c1 && c.cell[1] >= r0 && c.cell[1] <= r1);
-};
-
 export async function clearCells(sel: TableSelection, edit: Edit): Promise<void> {
   const commands: EditCommand[] = [];
-  for (const cell of chosen(sel).filter((c) => !c.graphic && !c.empty)) {
+  for (const cell of selectedCellRecords(sel).filter((c) => !c.graphic && !c.empty)) {
     const story = await textStory(cell.id);
     if (story.length > 0) commands.push({ op: 'deleteText', story: cell.id, start: 0, end: story.length });
   }
@@ -25,7 +20,7 @@ export async function clearCells(sel: TableSelection, edit: Edit): Promise<void>
 }
 
 export function tableClearCommands(sel: TableSelection | null, editable: boolean, edit: Edit): Record<string, Partial<Command>> {
-  const run = editable && sel && !sel.cursor && chosen(sel).some((c) => !c.graphic && !c.empty) ? () => void clearCells(sel, edit) : undefined;
+  const run = editable && sel && !sel.cursor && selectedCellRecords(sel).some((c) => !c.graphic && !c.empty) ? () => void clearCells(sel, edit) : undefined;
   return {
     'table.key.clear': { fallThrough: true, shortcutVisible: true, run },
     'table.key.delete': { fallThrough: true, shortcutVisible: true, run },

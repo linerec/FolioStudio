@@ -170,7 +170,7 @@ export function DocWindow(p: DocWindowProps) {
   const {
     text, hover, marquee, zoomBox, drawing, drawingSize, setDrawingSize, createDrawing, measure,
     placeLoadedCursor, ghost, smartDraw, sides, guides, paths, live, tpBrackets, tpCursor, pivot, smartCss,
-    pageAt, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onPointerLeave, onDoubleClick, onContextMenu,
+    pageAt, onMouseDown, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onPointerLeave, onDoubleClick, onContextMenu,
   } = useDocumentInput(p, documentInputText);
   const selByPage = usePageSelection(p.selection);
   const { onRulerCorner, resetZeroPoint } = useRulerCorner(p, pageAt);
@@ -216,6 +216,7 @@ export function DocWindow(p: DocWindowProps) {
           className={`view tool-${p.tool}${p.tool === 'typePath' && tpCursor !== 'free' ? ` tp-${tpCursor}` : ''}${paths.cursor !== 'none' ? ` pen-cur-${paths.cursor}` : ''}${normal ? '' : ' preview'}`}
           ref={vp.setView}
           onPointerDown={onPointerDown}
+          onMouseDown={onMouseDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerCancel}

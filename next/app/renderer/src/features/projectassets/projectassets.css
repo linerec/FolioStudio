@@ -1,0 +1,17 @@
+.project-assets{display:flex;flex-direction:column;height:100%;min-height:0;font-size:12px}
+.project-assets .asset-tools,.project-assets .asset-actions{display:flex;gap:4px;padding:6px;align-items:center;flex-wrap:wrap}
+.asset-tools input{flex:1;min-width:6em}
+.asset-list{flex:1;overflow:auto;min-height:64px}
+.asset-list table{width:100%;border-collapse:collapse;text-align:left}
+.asset-list th{font-weight:500;white-space:nowrap;position:sticky;top:0;background:var(--panel)}
+.asset-list th,.asset-list td{padding:3px 5px;border-bottom:1px solid color-mix(in srgb,currentColor 15%,transparent)}
+.asset-list tr[aria-selected=true],.asset-uses button[aria-pressed=true]{background:var(--list-sel);color:var(--text)}
+.asset-list td button,.asset-uses button{font:inherit;color:inherit;border:0;background:transparent;text-align:left}
+.asset-list td button{display:flex;align-items:center;gap:5px;max-width:210px;padding:0}
+.asset-list td button span:last-child,.asset-details small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.asset-thumb{width:24px;height:24px;display:grid;place-items:center;flex:none}
+.asset-thumb img{max-width:24px;max-height:24px}
+.asset-details{display:grid;gap:4px;padding:6px;max-height:32%;border-top:1px solid color-mix(in srgb,currentColor 22%,transparent)}
+.asset-uses{display:grid;overflow:auto}
+.project-assets p{margin:6px}
+

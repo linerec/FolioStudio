@@ -147,6 +147,8 @@ pub struct Options {
     pub engine_version: String,
     /// The window's UTC offset, for the report's date.
     pub utc_offset_minutes: Option<i32>,
+    /// Fixed creation time for reports that belong to an immutable release.
+    pub release_time: Option<i64>,
     /// PDF settings as chosen (for the report).
     pub pdf_settings: Option<Value>,
 }
@@ -165,6 +167,7 @@ impl Default for Options {
             app_version: String::new(),
             engine_version: String::new(),
             utc_offset_minutes: None,
+            release_time: None,
             pdf_settings: None,
         }
     }
@@ -547,10 +550,13 @@ fn build(
         copied_fonts: &copied_fonts,
         pdf: pdf_outcome.as_ref(),
         document_sha256: document_sha256.as_deref(),
-        created: time::now(opts.utc_offset_minutes),
+        created: opts.release_time.map_or_else(|| time::now(opts.utc_offset_minutes), |s| time::stamp(s, opts.utc_offset_minutes)),
         timings: &timings,
     };
-    let json = report::json(&facts);
+    let mut json = report::json(&facts);
+    if opts.release_time.is_some() {
+        report::release(&mut json, inp.source.parent().unwrap_or(Path::new(".")));
+    }
     let text = report::text(&json);
     let json_bytes = serde_json::to_vec_pretty(&json).map_err(|e| Error::new("io", e.to_string()))?;
     std::fs::write(staging.join(REPORT_JSON), &json_bytes).map_err(|e| io("보고서를 쓸 수 없습니다", e))?;

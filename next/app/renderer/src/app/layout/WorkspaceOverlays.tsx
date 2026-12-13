@@ -1,3 +1,4 @@
+import { DiskNotice, ProjectConflicts } from '../SharingNotices';
 import { PolygonDialog } from '../../ui/drawing-dialogs';
 import { EyedropperDialog } from '../../ui/eyedropper';
 import { PencilPrefsDialog, pencilPrefs, withPencilPrefs } from '../../ui/pencilprefs';
@@ -10,7 +11,7 @@ import '../../features/preferences/preferences.css';
 import { SpellCheckDialog } from '../../features/spelling/spell-check-dialog';
 import { cleanUserDictionaries, openUserDictionary, spellOptions } from '../../features/spelling/spelling';
 import { formatLength, parseLength } from '../../inspect';
-import { IdmlExportDialog, ImportDialog, LockBanner, openNewProject } from '../../project';
+import { IdmlExportDialog, ImportDialog, documentPath, LockBanner, openNewProject } from '../../project';
 import { fileName } from '../../ui/docview';
 import { CornerOptionsDialog, cornerTargets } from '../../ui/corners';
 import { blendTargets } from '../../ui/effects';
@@ -60,6 +61,10 @@ export function WorkspaceOverlays({ context }: { context: AppLayoutContext }) {
         <PopupMenu items={[{ cmd: 'window.workspaceFolio' }, { cmd: 'window.workspaceClassic' }, ...workspaces.entries, { sep: true }, { cmd: 'window.resetWorkspace' }, { cmd: 'id.window.workspace.newWorkspace' }, { cmd: 'id.window.workspace.deleteWorkspace' }]} commands={commands} anchor={wsMenu} onClose={() => setWsMenu(null)} />
       )}
       {status === 'opening' && <Opening stage={stage} />}
+      {context.recoveryDialog}
+      {context.conflictDialog}
+      {doc?.folio && <DiskNotice key={doc.path} reload={context.revert} />}
+      {project && <ProjectConflicts key={project.info.root + context.projectOpened} tree={project.tree} />}
       {pageEditing.dialog}
       {guideEditing.dialog}
       {workspaces.dialogs}
@@ -101,7 +106,7 @@ export function WorkspaceOverlays({ context }: { context: AppLayoutContext }) {
         <Unsaved
           name={doc ? fileName(doc.path) : ''}
           onSave={async () => { const ok = await save(); unsaved.resolve(!!ok); setUnsaved(null); }}
-          onDiscard={() => { unsaved.resolve(true); setUnsaved(null); }}
+          onDiscard={async () => { unsaved.resolve(await context.discardCurrent()); setUnsaved(null); }}
           onCancel={() => { unsaved.resolve(false); setUnsaved(null); }}
         />
       )}
@@ -128,9 +133,10 @@ export function WorkspaceOverlays({ context }: { context: AppLayoutContext }) {
       {linkMenu.fileDialog && <LinkFileDialog kind={linkMenu.fileDialog.kind} link={linkMenu.fileDialog.link} close={linkMenu.closeFileDialog} />}
       {linkMenu.extDialog && <RelinkExtensionDialog link={linkMenu.extDialog} apply={linkMenu.applyExt} close={linkMenu.closeExt} />}
       {/* the app dialogs (New Project, Language): no document needed; the frame shows the engine's, then what they made is opened or read */}
-      <DialogFrame scope="app" units={units} done={(name, result) => {
+      <DialogFrame projectRoot={project?.info.root} scope="app" units={units} done={(name, result) => {
         if (name === 'newProject') open((result as { project: { root: string } }).project.root);
         // a new document is made and imported into the project: open it (the project explorer reads the folder again)
+        if (name === 'newIssue' && project) { const made = (result as {path?: string}).path; if (made) open(documentPath(project.info.root, made)); }
         if (name === 'newDocument') { const made = (result as { result?: { path?: string } }).result?.path; if (made) open(made); }
         // a document preset saved (New Document's Save Preset, the preset editor): the menu and lists read the settings again
         if ((result as { type?: string }).type === 'documentPresets') void updateSettings({}).catch(e => flash(String(e)));
@@ -141,7 +147,7 @@ export function WorkspaceOverlays({ context }: { context: AppLayoutContext }) {
         // (User Dictionary, Color Settings, Flattener Presets and Shortcuts too: the spelling marks, colour, flattening and keys read the saved settings)
         if (name === 'language' || name === 'preferences' || name === 'user' || name === 'userDictionary' || name === 'colorSettings' || name === 'flattenerPresets' || name === 'shortcuts' || name === 'printPresets') return updateSettings({}).catch(e => flash(String(e)));
       }} />
-      {doc && <DialogFrame path={doc.path} units={units} done={(name, result) => {
+      {doc && <DialogFrame projectRoot={project?.info.root} path={doc.path} units={units} done={(name, result) => {
         // File ▸ Export PDF's and File ▸ Package's "show preflight": the Preflight panel
         if ((name === 'pdfExport' || name === 'package') && (result as { screen?: string }).screen === 'showPreflight') { dock.show('preflight', false); return; }
         return name === 'preferences' ? updateSettings({}).catch(e => flash(String(e))) : undefined;

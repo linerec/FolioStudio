@@ -51,7 +51,7 @@ pub(crate) fn insert(w: &mut Work<'_>, page: &str, mathml: &str, at: &[f64; 2], 
         &id,
         &[("FillColor", "Swatch/None".into()), ("StrokeColor", "Swatch/None".into()), ("StrokeWeight", "0".into())],
     )?;
-    let object = w.new_id();
+    let object = w.new_id()?;
     let xml = format!(
         "\t<MathObject Self=\"{object}\" AppliedMathMLFontSize=\"{}\" AppliedMathMLRgbColor=\"{}\" TintValue=\"100\" IsMathMLObject=\"true\" MathMLDescription=\"{}\" MathmlSvgData=\"{}\">\n\t\t\t\t<Properties>\n\t\t\t\t\t<AppliedMathMLSwatch type=\"enumeration\">Nothing</AppliedMathMLSwatch>\n\t\t\t\t</Properties>\n\t\t\t</MathObject>\n\t\t",
         number(*size),

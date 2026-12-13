@@ -100,7 +100,7 @@ fn path_tool(tool: &super::attached::PathTool) -> Value {
         "library" => " action: read (open the library at path), create (a new library at path), new (fileName in folder), store (the items ids of the open document as one asset, named name; their pictures are copied to assets/library/), place (the asset on page, or in text: story, start, end; the edit runs in the open document like the panel's Place, Edit ▸ Undo names it LLM: placeLibraryAsset). Other actions stay with the person in the app; every action but read needs the setting LLM may write files.",
         _ => "",
     };
-    let writes = if tool.writes { " Needs Preferences ▸ General ▸ LLM may write files in Folio; new files only (a file a person exported to from the screen may be exported to again)." } else { "" };
+    let writes = if tool.name == "save" { " Requires the app setting LLM may write files." } else if tool.writes { " Needs Preferences ▸ General ▸ LLM may write files in Folio; new files only (a file a person exported to from the screen may be exported to again)." } else { "" };
     schema["description"] = json!(format!("{} MCP: acts on the running Folio app.{paths}{extra}{writes}", schema["description"].as_str().unwrap_or("")));
     schema
 }
@@ -116,6 +116,7 @@ fn read_tool(read: &super::attached::reads::Read) -> Value {
         props.insert("query".into(), super::attached::text_tools::find_query_schema().clone());
     }
     let note = if read.name == "render" {
+        props.insert("previewSession".into(), json!({"type":"string","description":"Read-only token returned by history.preview."}));
         props.insert("longEdge".into(), json!({"type":"integer","minimum":1,"maximum":2000,"description":"Longest edge in pixels, default 1200. An explicit scale is pixels per point, capped by longEdge."}));
         for key in ["guides", "selection"] { props.insert(key.into(), json!({"type":"boolean","default":false})); }
         "Return one PNG image and its width and height. page is zero-based. region is [left, top, right, bottom] in points from the page's top-left corner. guides and selection draw overlays."
@@ -224,6 +225,8 @@ pub fn tools() -> Vec<Value> {
         let mut tool = registry["tools"].as_array().unwrap().iter()
             .find(|t| t["name"] == *name).expect("reviewed tool must be registered").clone();
         tool["inputSchema"]["additionalProperties"] = json!(false);
+        if *name == "open" { tool["inputSchema"]["properties"].as_object_mut().unwrap().remove("reload"); }
+        if *name == "saveCopy" { tool["inputSchema"]["properties"].as_object_mut().unwrap().remove("expectedHash"); }
         if *name == "edit.createByDrag" {
             tool["inputSchema"]["properties"]["kind"]["enum"] = json!(["rectangle", "ellipse", "polygon", "line", "rectangleFrame", "ellipseFrame", "polygonFrame"]);
             tool["inputSchema"]["properties"]["sides"]["maximum"] = json!(1000);

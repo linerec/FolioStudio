@@ -1,3 +1,4 @@
+import { showCollab } from '../features/collab/session';
 import { TEXT_VARIABLES, SPECIAL_CHARACTERS, TYPE_SIZES, NOT_YET, READ_ONLY } from './menuDefaults';
 import { viewCommands } from '../features/view/commands';
 import { viewMarkCommands } from '../features/view/marks';
@@ -21,6 +22,7 @@ import {
 type EditCommand,textStory
 } from '../engine';
 import { type ItemInfo } from '../inspect';
+import { openIssueDialog } from '../features/project/issue';
 import { openNewProject } from '../project';
 import type { Commands } from '../ui/commands';
 import { FOLIO_HIDES, sidebarOpen, toggleSidebar } from '../ui/dock';
@@ -209,6 +211,7 @@ export function useMenuHandlers(context: AppContext): RefObject<Commands> {
       'id.file.documentPresets.default': { run: () => newDocument() },
       'id.file.documentPresets.define': { run: () => setPresetsOpen(true) },
       'file.newProject': { run: openNewProject },
+      'file.newIssue': { run: project?.tree.documents.length ? () => openIssueDialog(project.info.root, doc?.folio?.document.path ?? project.tree.documents[0].path, flash) : undefined },
       'file.open': { run: () => open() },
       'file.openProject': { run: async () => { const d = await window.folio.chooseFolder(tr('프로젝트 폴더 열기 (folio.project가 있는 폴더)')); if (d) open(d); } },
       'file.import': { run: async () => { const f = await window.folio.openDialog(); if (f) setImportSource(f); } },
@@ -248,7 +251,7 @@ export function useMenuHandlers(context: AppContext): RefObject<Commands> {
       // tools-c2: the keyboard into the last field used in a panel (Ctrl+Alt+`) or the control bar's first field (Ctrl+6)
       'window.key.lastPanelField': { run: () => { rememberPanelFields(); if (!focusLastPanelField()) flash(tr('입력칸이 있는 패널이 보이지 않습니다.')); } },
       'window.key.controlPanel': { run: () => { if (allHidden) setAllHidden(false); window.setTimeout(() => { if (!focusControlPanel()) flash(tr('컨트롤 패널에 입력칸이 없습니다.')); }, allHidden ? 120 : 0); } },
-      'file.closeProject': { run: project ? async () => { await closeDocument(); setProject(null); resetDocument(); setStatus('idle'); } : undefined },
+      'file.closeProject': { run: project ? async () => { if (await closeDocument()) { setProject(null); resetDocument(); setStatus('idle'); } } : undefined },
       'file.save': { run: doc?.folio && !doc.folio.readOnly ? save : undefined, why: directOpen ? READ_ONLY() : doc?.folio?.readOnly ? tr('다른 사용자가 열고 있습니다 (읽기 전용)') : undefined },
       'file.saveAs': { run: doc?.folio ? () => void saveCopy(true) : undefined, why: directOpen ? READ_ONLY() : undefined },
       'file.saveCopy': { run: doc?.folio ? () => void saveCopy(false) : undefined, why: directOpen ? READ_ONLY() : undefined },
@@ -265,10 +268,14 @@ export function useMenuHandlers(context: AppContext): RefObject<Commands> {
       'file.exportIdml': { run: doc?.folio ? () => setIdmlExport(true) : undefined, why: directOpen ? tr('{0} — IDML 내보내기는 프로젝트로 가져온 뒤에 됩니다', {0: READ_ONLY()}) : undefined },
       // (the shared dialog `package`: the engine plans it, makes it on its own thread and keeps what it made; the screen hands in the
       // words of the folder's name, the folder to start in, the app's version and the clock's offset, which only it knows)
-      'file.package': { run: has ? () => void (window.folio.appInfo ? window.folio.appInfo() : Promise.resolve({ version: '', documents: '' })).catch(() => ({ version: '', documents: '' }))
+      'file.package': { run: has ? async () => {
+        if (doc?.folio && !doc.folio.readOnly && editState.dirty && !await save()) return;
+        await (window.folio.appInfo ? window.folio.appInfo() : Promise.resolve({ version: '', documents: '' })).catch(() => ({ version: '', documents: '' }))
         .then(i => window.folio.request({ cmd: 'openDialog', dialog: 'package', values: { namePattern: tr('{name} 폴더'), documents: i.documents, appVersion: i.version,
           utcOffsetMinutes: -new Date().getTimezoneOffset(), preflightErrors: preflight?.summary.errors ?? 0 } }))
-        .then(({ header }) => { if (!header.ok) flash(String(header.error)); }) : undefined },
+        .then(({ header }) => { if (!header.ok) flash(String(header.error)); }); } : undefined },
+      'file.collabSpace': { run: () => showCollab('space') },
+      'pref.collabServers': { run: () => showCollab('servers') },
       'file.quit': { run: () => window.close() },
     },
     editCommands(context),
@@ -469,6 +476,8 @@ export function useMenuHandlers(context: AppContext): RefObject<Commands> {
       'panel.none': { label: tr('패널 옵션…'), why: NOT_YET() },
       'help.limits': { run: () => setDialog('limits') },
       'help.credentialStoreTest': { run: () => setDialog('credentialStoreTest') },
+      'help.openLogs': { run: () => void window.folio.openLogs().catch(e => flash(e.message)) },
+      'pref.recovery': { run: context.openRecoverySettings },
       'help.sample': { run: () => { void openSample(); } },
       'help.magazineSample': { run: () => { void openSample('magazine'); } },
       'recent.none': { label: tr('(없음)') },

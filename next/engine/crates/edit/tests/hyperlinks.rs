@@ -2,13 +2,17 @@ use folio_edit::{Command, Editor};
 use std::{collections::BTreeMap, io::Read, path::Path};
 
 fn fixture() -> Editor {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../oracle/fixtures/xref.idml");
+    fixture_from("xref.idml")
+}
+
+fn fixture_from(name: &str) -> Editor {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../oracle/fixtures").join(name);
     let mut zip = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
     let mut parts = BTreeMap::new();
     for k in 0..zip.len() {
         let mut entry = zip.by_index(k).unwrap();
-        if entry.is_dir() { continue; }
         let name = entry.name().unwrap().into_owned();
+        if !name.ends_with(".xml") { continue; }
         let mut text = String::new();
         entry.read_to_string(&mut text).unwrap();
         parts.insert(name, text);
@@ -43,10 +47,10 @@ fn format_commands_return_ids_and_reject_used_deletion_atomically() {
 }
 
 #[test]
-fn source_query_is_read_only_and_unsupported_edits_are_atomic() {
+fn cross_reference_query_is_read_only_and_computed_edits_are_atomic() {
     let mut editor = fixture();
     let data = folio_idml::hyperlinks::read(editor.parts()).unwrap();
-    let source = data.sources.iter().find(|s| s.format.is_empty()).unwrap();
+    let source = data.sources.iter().find(|s| !s.format.is_empty()).unwrap();
     let original = editor.parts().clone();
     assert!(editor.text_format(&source.story, source.start, source.end).is_ok());
     assert_eq!(editor.parts(), &original);
@@ -115,4 +119,47 @@ fn navigation_targets_preserve_document_and_undo_history() {
     assert_eq!(editor.parts(), &edited);
     assert_eq!(editor.rev(), rev);
     assert_eq!(editor.undo_label(), Some("delete link"));
+}
+
+#[test]
+fn shared_text_tools_edit_the_same_hyperlink_range() {
+    let mut ed = fixture_from("textwrap-links.idml");
+    let story = "u135";
+    let query = folio_edit::text::FindQuery {
+        text: "R".into(), scope: "selection".into(), story: Some(story.into()),
+        start: 7, end: Some(10), ..Default::default()
+    };
+    let before = ed.parts().clone();
+    let found = ed.find_text(&query).unwrap();
+    assert_eq!((found[0].start, found[0].end), (8, 9));
+    assert!(ed.spell_texts("story", Some(story), 0, None).unwrap()[0].text.contains("URL"));
+    ed.style_override_ranges(story).unwrap();
+    let fragment = ed.copy_text(story, 8, 9).unwrap();
+    assert_eq!(fragment.text, "R");
+    assert_eq!(ed.parts(), &before);
+    let paste = Command::PasteText { story: story.into(), at: 8, fragment };
+    let whole = Command::FindReplace { query: folio_edit::text::FindQuery { text: "URL".into(), ..query.clone() }, text: Some("XYZ".into()), props: BTreeMap::new() };
+    let replace = Command::FindReplace { query, text: Some("Q".into()), props: BTreeMap::new() };
+    for (command, content) in [(paste, "URRL"), (replace, "UQL"), (whole, "XYZ")] {
+        ed.apply("edit link", &[command]).unwrap();
+        let xml = &ed.parts()["Stories/Story_u135.xml"];
+        assert!(xml.contains(&format!("<Content>{content}</Content>")));
+        assert_eq!(xml.matches("Self=\"u199\"").count(), 1);
+        assert!(ed.parts()["designmap.xml"].contains("Source=\"u199\""));
+        ed.undo().unwrap();
+        assert_eq!(ed.parts(), &before);
+    }
+    let plain = |v| serde_json::from_value::<Command>(v).unwrap();
+    ed.apply("insert note", &[plain(serde_json::json!({
+        "op":"insertNote", "story":story, "at":8, "text":"note", "user":"Editor", "date":"2026-01-01T00:00:00"
+    }))]).unwrap();
+    assert!(ed.parts()["Stories/Story_u135.xml"].contains("<Note "));
+    ed.undo().unwrap();
+    ed.apply("remove link text", &[plain(serde_json::json!({
+        "op":"deleteText", "story":story, "start":7, "end":10
+    }))]).unwrap();
+    assert!(!ed.parts()["designmap.xml"].contains("Source=\"u199\""));
+    assert!(!ed.parts()["Stories/Story_u135.xml"].contains("Self=\"u199\""));
+    ed.undo().unwrap();
+    assert_eq!(ed.parts(), &before);
 }

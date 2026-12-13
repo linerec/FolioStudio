@@ -44,6 +44,7 @@ fn catalog_covers_all_dispatchers_without_exceptions() {
     for (name, _) in super::QUERIES {
         assert!(registered.insert(*name), "duplicate query: {name}");
     }
+    registered.extend(crate::version_history::COMMANDS.iter().copied());
     let main = include_str!("main.rs").split_once("fn main()").unwrap().1;
     for name in branch_names(main) {
         assert!(registered.insert(name), "duplicate dispatcher: {name}");

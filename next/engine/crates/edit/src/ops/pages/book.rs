@@ -108,15 +108,15 @@ impl Book {
             .find_map(|(s, v)| v.pages.iter().position(|p| p.id == id).map(|p| (s, p)))
             .ok_or_else(|| EditError::new("notFound", format!("page {id}")))
     }
-    pub(super) fn new_spread(&self, w: &mut Work<'_>) -> Spread {
+    pub(super) fn new_spread(&self, w: &mut Work<'_>) -> Result<Spread, EditError> {
         let mut s = self.spreads.last().unwrap().clone();
         s.pages.clear();
         s.items.clear();
-        let id = w.new_id();
+        let id = w.new_id()?;
         set(&mut s.xml, "Self", &id);
         set(&mut s.xml, "AllowPageShuffle", "true");
         s.part = format!("Spreads/Spread_{id}.xml");
-        s
+        Ok(s)
     }
     pub(super) fn reparent(&mut self, id: &str, to: usize, at: usize) -> Result<(), EditError> {
         let (from, p) = self.locate(id)?;
@@ -188,7 +188,7 @@ impl Book {
             };
             while self.spreads[index].pages.len() > count {
                 if index + 1 == self.spreads.len() {
-                    let s = self.new_spread(w);
+                    let s = self.new_spread(w)?;
                     self.spreads.push(s);
                 }
                 let id = self.spreads[index].pages.last().unwrap().id.clone();

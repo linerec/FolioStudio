@@ -45,11 +45,14 @@ pub(crate) fn insert(w: &mut Work<'_>, id: &String, at: &usize, text: &String, u
 pub(crate) fn convert(w: &mut Work<'_>, id: &String, start: &usize, end: &usize, user: &String, date: &String) -> Result<(), EditError> {
     let tracking=track_edit::enabled(w,id)?;
     let (part, ix, i, _) = locate(w, id)?;
-    let revisions=tracking || w.text(&part)?.contains("<Change ");
+    let revisions=tracking || w.text(&part)?.contains("<Change");
     let mut s = if revisions {changes::visible(Story::read_mode(w.text(&part)?, &ix, i,true)?)?}
         else {Story::read(w.text(&part)?, &ix, i)?};
     if start >= end || *end > s.atoms.len() { return Err(EditError::new("invalid", "select text to convert")); }
     if s.atoms[*start..*end].iter().any(|a| !a.content && a.ch != '\r') { return Err(unsupported("note conversion requires text")); }
+    if s.atoms[*start..*end].iter().any(|a| !s.characters[a.c].path.is_empty()) {
+        return Err(wrappers::refusal("Note"));
+    }
     let ch = |i:usize| s.atoms.get(i).map(|a|a.ch);
     let before = if *start==0 {None} else {ch(start-1)};
     let after = ch(*end);

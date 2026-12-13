@@ -20,7 +20,7 @@ pub(crate) fn run(w: &mut Work<'_>, story: &str, at: &usize) -> Result<(), EditE
         },
         None => match story::endnote_part(w)? { Some(p) => p, None => create_story(w, None)? },
     };
-    let (reference, range) = (w.new_id(), w.new_id());
+    let (reference, range) = (w.new_id()?, w.new_id()?);
     crate::text::endnote_ref::insert(w, story, *at, &reference, &range)?;
     // the references in reading order (of this story when each story has its own endnotes): where the new one stands decides where its body goes
     let order: Vec<(String, String)> = match &source { Some(src) => references_in(w, src)?, None => references(w)? };
@@ -123,7 +123,7 @@ pub(super) fn create_story(w: &mut Work<'_>, before: Option<String>) -> Result<S
     let needle = format!("Self=\"{page_id}\"");
     let spread_part = w.parts_named("Spreads/").into_iter().find(|p| w.text(p).is_ok_and(|t| t.contains(&needle)))
         .ok_or_else(|| EditError::new("xml", "the new page has no spread"))?;
-    let (story_id, frame_id) = (w.new_id(), w.new_id());
+    let (story_id, frame_id) = (w.new_id()?, w.new_id()?);
     let t = w.text(&spread_part)?.to_owned();
     let ix = Index::scan(&t).map_err(|e| EditError::new("xml", e))?;
     let page = (0..ix.nodes.len()).find(|&i| ix.local(&t, i) == "Page" && ix.attr(&t, i, "Self") == Some(page_id.as_str()))

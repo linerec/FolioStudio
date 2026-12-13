@@ -75,7 +75,7 @@ you already have comes with you.
     <td width="33%" valign="top">
       <h3>🤖 AI over MCP</h3>
       With your permission, an AI can read the open document, edit text, styles, objects and pages, and produce publication files. Saving and exporting require separate permission.
-      Automated checks counted 412 tools on the connected server and completed 10 publishing workflows.
+      Automated checks of 0.2.0 counted 412 tools on the connected server and completed 10 publishing workflows.
     </td>
     <td width="33%" valign="top">
       <h3>🦀 A real engine</h3>
@@ -84,6 +84,12 @@ you already have comes with you.
     </td>
   </tr>
 </table>
+
+### Collaboration and version history
+
+Assign pages to other people with **File ▸ Collaboration Space…**. Each participant edits a working copy, keeps working offline and submits the pages. The host compares conflicting edits, requests changes, or approves and locks. Team chat can point at an object or a passage on the page. **Window ▸ Version History** keeps earlier versions inside the project folder to preview, compare and restore.
+
+There is no public relay server yet, so connect directly on the same network or through a port the host opens. Collaboration has been tested on one Windows PC with several app windows; internet connections, other systems and several computers have not been tested. [Release notes](docs/releases/v0.3.0-alpha.md)
 
 ### AI chat
 
@@ -113,7 +119,7 @@ Pre-built apps for **Windows** (x64) and **macOS** (Apple Silicon) are on the [R
 
 > [!NOTE]
 > The builds are not code-signed yet. Windows SmartScreen and macOS Gatekeeper will ask before the first launch.
-> The macOS build is cross-compiled and hasn't been tried on a real Mac yet — reports are very welcome.
+> The macOS app has been built and opened on one Apple Silicon Mac so far — reports from other Macs are very welcome.
 
 **Try the sample:** open the [`samples/low-water`](samples/low-water) folder with **File ▸ Open Project** to explore the magazine from the
 screenshots. It uses the Batang and Malgun Gothic fonts that come with Windows; other systems substitute them.
@@ -148,13 +154,13 @@ The Windows and Apple Silicon downloads include the `folio-mcp` server. On Windo
    }
    ```
 
-3. Ask the client to call `appConnection` and check for `attached: true`. In this state, the Windows release advertised 412 tools. Call `coverage` and read `attached` for the available commands, required permissions and reasons other commands are withheld. If the connection was off when the client started, turn it on in Folio and restart the MCP server.
+3. Ask the client to call `appConnection` and check for `attached: true`. In this state, the 0.2.0 Windows release advertised 412 tools. Call `coverage` and read `attached` for the available commands, required permissions and reasons other commands are withheld. If the connection was off when the client started, turn it on in Folio and restart the MCP server.
 
 The Mac executable is at `Folio Studio.app/Contents/Resources/folio-mcp`. Linux requires a source build. The connection has been tested on Windows. macOS and Linux still need testing on those systems.
 
 ### What an AI can do
 
-MCP supported means that all 99 read queries and all 9 core editing groups are available, and all 10 publishing workflows pass end to end using MCP tools alone.
+The counts below were taken on the 0.2.0 Windows release; later versions add more commands. MCP supported means that all 99 read queries and all 9 core editing groups are available, and all 10 publishing workflows pass end to end using MCP tools alone.
 
 Of 398 registered commands, 343 are available and 55 are intentionally withheld. These cover data outside the project (32), engine process control (12), passwords and secrets (6), printers (4) and one drag-only action. Call `coverage` for the reason behind each entry.
 

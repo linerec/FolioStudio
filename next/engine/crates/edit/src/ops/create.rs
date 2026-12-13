@@ -251,14 +251,14 @@ fn run_in(
         part.starts_with("MasterSpreads/"),
         &placement,
     )?;
-    let id = w.new_id();
+    let id = w.new_id()?;
     a.insert("Self".into(), id.clone());
     a.insert("ItemLayer".into(), layer.into());
     a.insert("AppliedObjectStyle".into(), style.into());
     a.insert("ItemTransform".into(), placement.matrix.text());
     let mut extra = String::new();
     if kind == ItemKind::TextFrame {
-        let story = w.new_id();
+        let story = w.new_id()?;
         a.insert("ParentStory".into(), story.clone());
         a.insert("PreviousTextFrame".into(), "n".into());
         a.insert("NextTextFrame".into(), "n".into());

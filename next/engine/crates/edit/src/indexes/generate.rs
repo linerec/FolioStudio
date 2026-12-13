@@ -59,10 +59,10 @@ pub(crate) fn generate(w: &mut Work<'_>, page: &String, frame: &str, replace: &b
             if n > 0 {runs.push_str("<Content>, </Content>");}
             // (a page of another book document is a link source with no destination in this document)
             let marker = if page.marker.is_empty() { None } else { Some((page.marker.as_str(),entry.name.as_str())) };
-            runs.push_str(&link(w,&page.first,marker));
+            runs.push_str(&link(w,&page.first,marker)?);
             if page.index != page.end {
                 runs.push_str("<Content>–</Content>");
-                runs.push_str(&link(w,&page.last,None));
+                runs.push_str(&link(w,&page.last,None)?);
             }
         }
         for (n,cross) in entry.cross.iter().enumerate() {
@@ -151,11 +151,11 @@ fn cross_separators(w: &Work<'_>) -> Result<(String, String), EditError> {
 fn paragraph(style: &str, runs: &str, regular: bool) -> String {
     format!("<ParagraphStyleRange AppliedParagraphStyle=\"{}\"><CharacterStyleRange AppliedCharacterStyle=\"CharacterStyle/$ID/[No character style]\"{}>{runs}<Br/></CharacterStyleRange></ParagraphStyleRange>",escape(style),if regular {" FontStyle=\"Regular\""} else {""})
 }
-fn link(w: &mut Work<'_>, text: &str, marker: Option<(&str,&str)>) -> String {
-    let id = w.new_id();
+fn link(w: &mut Work<'_>, text: &str, marker: Option<(&str,&str)>) -> Result<String, EditError> {
+    let id = w.new_id()?;
     let decimal = u64::from_str_radix(id.trim_start_matches('u'),16).unwrap_or(0);
     let properties = marker.map(|(id,topic)| format!("<Properties><AlternativeDestination Type=\"IndexMarker\" IndexMarkerId=\"{}\" TextAnchorName=\"\" TocEntryPageNumberString=\"{}\" TocEntryLevel=\"0\"/></Properties>",escape(id),escape(topic))).unwrap_or_default();
-    format!("<HyperlinkTextSource Self=\"{id}\" Name=\".{decimal}\" Hidden=\"true\" AppliedCharacterStyle=\"n\">{properties}<Content>{}</Content></HyperlinkTextSource>",escape(text))
+    Ok(format!("<HyperlinkTextSource Self=\"{id}\" Name=\".{decimal}\" Hidden=\"true\" AppliedCharacterStyle=\"n\">{properties}<Content>{}</Content></HyperlinkTextSource>",escape(text)))
 }
 fn instances(w: &Work<'_>) -> Result<Vec<String>,EditError> {
     let ix=w.index("designmap.xml")?;let t=w.text("designmap.xml")?;

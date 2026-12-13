@@ -36923,6 +36923,69 @@
       }
     },
     {
+      "name": "collabDragLimits",
+      "description": "Read the movement limits of selected working-copy objects.\n작업 사본에서 선택한 개체의 이동 범위를 읽는다.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "additionalProperties": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "id": {},
+          "bodyBytes": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "limits": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        "additionalProperties": true
+      },
+      "_meta": {
+        "description": {
+          "ko": "작업 사본에서 선택한 개체의 이동 범위를 읽는다.",
+          "en": "Read the movement limits of selected working-copy objects."
+        },
+        "arguments": [
+          {
+            "name": "ids",
+            "schema": {
+              "type": "array",
+              "items": {}
+            },
+            "required": true,
+            "unit": "none",
+            "default": {
+              "kind": "none"
+            }
+          }
+        ],
+        "group": "server/registered_queries",
+        "wire": {
+          "cmd": "collabDragLimits"
+        },
+        "source": "crates/server/src/registered_queries.rs",
+        "result": "JSON-header"
+      }
+    },
+    {
       "name": "recentFiles",
       "description": "Read recent documents and projects, migrating legacy user files.\n최근 문서와 프로젝트를 읽고 기존 사용자 목록을 옮긴다.",
       "inputSchema": {
@@ -47591,6 +47654,183 @@
       }
     },
     {
+      "name": "issue.createFromPrevious",
+      "description": "Create a new issue in the current project. options accepts repeatPages (one-based), ordinaryPages (clear or remove), include (settings, parents, paragraphStyles, characterStyles, objectStyles, tableStyles, cellStyles, swatches, layers, sections, textVariables) and variables (custom text by name).\n지난 호에서 새 문서를 만든다. repeatPages는 1부터 센다. ordinaryPages는 clear 또는 remove, include는 자원별 선택, variables는 이름별 새 값이다.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "folder": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "options": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "source",
+          "name"
+        ],
+        "additionalProperties": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "id": {},
+          "bodyBytes": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "kept": {
+            "type": "object"
+          },
+          "cleared": {
+            "type": "object"
+          },
+          "skipped": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        "additionalProperties": true
+      },
+      "_meta": {
+        "description": {
+          "ko": "지난 호에서 새 문서를 만든다. repeatPages는 1부터 센다. ordinaryPages는 clear 또는 remove, include는 자원별 선택, variables는 이름별 새 값이다.",
+          "en": "Create a new issue in the current project. options accepts repeatPages (one-based), ordinaryPages (clear or remove), include (settings, parents, paragraphStyles, characterStyles, objectStyles, tableStyles, cellStyles, swatches, layers, sections, textVariables) and variables (custom text by name)."
+        },
+        "arguments": [
+          {
+            "name": "source",
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "unit": "path",
+            "default": {
+              "kind": "none"
+            }
+          },
+          {
+            "name": "folder",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "unit": "path",
+            "default": {
+              "kind": "omitted"
+            }
+          },
+          {
+            "name": "name",
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "unit": "none",
+            "default": {
+              "kind": "none"
+            }
+          },
+          {
+            "name": "options",
+            "schema": {
+              "type": "object"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          }
+        ],
+        "group": "server/registered_queries",
+        "wire": {
+          "cmd": "issue.createFromPrevious"
+        },
+        "source": "crates/server/src/registered_queries.rs",
+        "result": "JSON-header"
+      }
+    },
+    {
+      "name": "issue.preview",
+      "description": "Read page frame thumbnails and custom text variables for a previous issue.\n지난 호의 쪽별 틀과 사용자 정의 텍스트 변수를 읽는다.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "additionalProperties": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "id": {},
+          "bodyBytes": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "pages": {
+            "type": "array",
+            "items": {}
+          },
+          "variables": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": true
+      },
+      "_meta": {
+        "description": {
+          "ko": "지난 호의 쪽별 틀과 사용자 정의 텍스트 변수를 읽는다.",
+          "en": "Read page frame thumbnails and custom text variables for a previous issue."
+        },
+        "arguments": [
+          {
+            "name": "source",
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "unit": "path",
+            "default": {
+              "kind": "none"
+            }
+          }
+        ],
+        "group": "server/registered_queries",
+        "wire": {
+          "cmd": "issue.preview"
+        },
+        "source": "crates/server/src/registered_queries.rs",
+        "result": "JSON-header"
+      }
+    },
+    {
       "name": "placeInfo",
       "description": "Inspect a file before placing it.\n배치할 파일의 종류와 크기를 조사한다.",
       "inputSchema": {
@@ -47815,6 +48055,10 @@
           "edit": {
             "type": "boolean",
             "default": false
+          },
+          "reload": {
+            "type": "boolean",
+            "default": false
           }
         },
         "required": [
@@ -47863,6 +48107,19 @@
           },
           {
             "name": "edit",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "value",
+              "value": false
+            }
+          },
+          {
+            "name": "reload",
             "schema": {
               "type": "boolean",
               "default": false
@@ -50400,6 +50657,192 @@
       }
     },
     {
+      "name": "chatReferenceDraft",
+      "description": "Insert linked reference names in a chat draft at UTF-16 selection offsets.\n채팅 초안의 선택 또는 커서에 참조 이름을 연결한다.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "start": {
+            "type": "integer"
+          },
+          "end": {
+            "type": "integer"
+          },
+          "names": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        "required": [
+          "text",
+          "start",
+          "end",
+          "names"
+        ],
+        "additionalProperties": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "id": {},
+          "bodyBytes": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "draft": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": true
+      },
+      "_meta": {
+        "description": {
+          "ko": "채팅 초안의 선택 또는 커서에 참조 이름을 연결한다.",
+          "en": "Insert linked reference names in a chat draft at UTF-16 selection offsets."
+        },
+        "arguments": [
+          {
+            "name": "text",
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "unit": "none",
+            "default": {
+              "kind": "none"
+            }
+          },
+          {
+            "name": "start",
+            "schema": {
+              "type": "integer"
+            },
+            "required": true,
+            "unit": "none",
+            "default": {
+              "kind": "none"
+            }
+          },
+          {
+            "name": "end",
+            "schema": {
+              "type": "integer"
+            },
+            "required": true,
+            "unit": "none",
+            "default": {
+              "kind": "none"
+            }
+          },
+          {
+            "name": "names",
+            "schema": {
+              "type": "array",
+              "items": {}
+            },
+            "required": true,
+            "unit": "none",
+            "default": {
+              "kind": "none"
+            }
+          }
+        ],
+        "group": "server/main",
+        "wire": {
+          "cmd": "chatReferenceDraft"
+        },
+        "source": "crates/server/src/main.rs",
+        "result": "JSON-header"
+      }
+    },
+    {
+      "name": "objectLabels",
+      "description": "Read the kind, name and pages of objects and stories.\n개체와 스토리의 종류, 이름, 페이지를 읽는다.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {}
+          },
+          "previewSession": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "additionalProperties": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "id": {},
+          "bodyBytes": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "labels": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": true
+      },
+      "_meta": {
+        "description": {
+          "ko": "개체와 스토리의 종류, 이름, 페이지를 읽는다.",
+          "en": "Read the kind, name and pages of objects and stories."
+        },
+        "arguments": [
+          {
+            "name": "ids",
+            "schema": {
+              "type": "array",
+              "items": {}
+            },
+            "required": true,
+            "unit": "none",
+            "default": {
+              "kind": "none"
+            }
+          },
+          {
+            "name": "previewSession",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          }
+        ],
+        "group": "server/main",
+        "wire": {
+          "cmd": "objectLabels"
+        },
+        "source": "crates/server/src/main.rs",
+        "result": "JSON-header"
+      }
+    },
+    {
       "name": "package",
       "description": "Package a document with its links and fonts.\n문서·링크·글꼴을 패키지 폴더로 복사한다.",
       "inputSchema": {
@@ -51057,6 +51500,872 @@
         "group": "server/main",
         "wire": {
           "cmd": "projectInfo"
+        },
+        "source": "crates/server/src/main.rs",
+        "result": "JSON-header"
+      }
+    },
+    {
+      "name": "recovery.list",
+      "description": "List recoverable documents and whether the original file changed.\n사용자 데이터에서 복구할 문서와 원본 변경 여부를 읽는다.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          }
+        },
+        "required": [],
+        "additionalProperties": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "id": {},
+          "bodyBytes": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "documents": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        "additionalProperties": true
+      },
+      "_meta": {
+        "description": {
+          "ko": "사용자 데이터에서 복구할 문서와 원본 변경 여부를 읽는다.",
+          "en": "List recoverable documents and whether the original file changed."
+        },
+        "arguments": [
+          {
+            "name": "project",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          }
+        ],
+        "group": "server/main",
+        "wire": {
+          "cmd": "recovery.list"
+        },
+        "source": "crates/server/src/main.rs",
+        "result": "JSON-header"
+      }
+    },
+    {
+      "name": "recovery.restore",
+      "description": "Open the selected recovery generation as an unsaved document.\n선택한 복구본을 저장하지 않은 문서로 연다.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "document": {
+            "type": "string"
+          },
+          "generation": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project",
+          "document",
+          "generation"
+        ],
+        "additionalProperties": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "id": {},
+          "bodyBytes": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "document": {
+            "type": "object"
+          },
+          "dirty": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": true
+      },
+      "_meta": {
+        "description": {
+          "ko": "선택한 복구본을 저장하지 않은 문서로 연다.",
+          "en": "Open the selected recovery generation as an unsaved document."
+        },
+        "arguments": [
+          {
+            "name": "project",
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "unit": "none",
+            "default": {
+              "kind": "none"
+            }
+          },
+          {
+            "name": "document",
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "unit": "none",
+            "default": {
+              "kind": "none"
+            }
+          },
+          {
+            "name": "generation",
+            "schema": {
+              "type": "integer"
+            },
+            "required": true,
+            "unit": "none",
+            "default": {
+              "kind": "none"
+            }
+          }
+        ],
+        "group": "server/main",
+        "wire": {
+          "cmd": "recovery.restore"
+        },
+        "source": "crates/server/src/main.rs",
+        "result": "JSON-header"
+      }
+    },
+    {
+      "name": "recovery.discard",
+      "description": "Discard recovery generations for the document. Pass current when abandoning the open edit.\n선택한 복구본을 버린다. 현재 편집을 버릴 때는 current를 준다.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "document": {
+            "type": "string"
+          },
+          "generation": {
+            "type": "integer"
+          },
+          "current": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "project",
+          "document"
+        ],
+        "additionalProperties": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "id": {},
+          "bodyBytes": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      },
+      "_meta": {
+        "description": {
+          "ko": "선택한 복구본을 버린다. 현재 편집을 버릴 때는 current를 준다.",
+          "en": "Discard recovery generations for the document. Pass current when abandoning the open edit."
+        },
+        "arguments": [
+          {
+            "name": "project",
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "unit": "none",
+            "default": {
+              "kind": "none"
+            }
+          },
+          {
+            "name": "document",
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "unit": "none",
+            "default": {
+              "kind": "none"
+            }
+          },
+          {
+            "name": "generation",
+            "schema": {
+              "type": "integer"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          },
+          {
+            "name": "current",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "value",
+              "value": false
+            }
+          }
+        ],
+        "group": "server/main",
+        "wire": {
+          "cmd": "recovery.discard"
+        },
+        "source": "crates/server/src/main.rs",
+        "result": "JSON-header"
+      }
+    },
+    {
+      "name": "recovery.interval",
+      "description": "Read the idle time before a recovery snapshot in seconds.\n마지막 편집부터 복구본을 쓰기까지의 시간(초)을 읽는다.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "id": {},
+          "bodyBytes": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "seconds": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": true
+      },
+      "_meta": {
+        "description": {
+          "ko": "마지막 편집부터 복구본을 쓰기까지의 시간(초)을 읽는다.",
+          "en": "Read the idle time before a recovery snapshot in seconds."
+        },
+        "arguments": [],
+        "group": "server/main",
+        "wire": {
+          "cmd": "recovery.interval"
+        },
+        "source": "crates/server/src/main.rs",
+        "result": "JSON-header"
+      }
+    },
+    {
+      "name": "recovery.setInterval",
+      "description": "Set the idle interval in seconds. Zero disables autosave.\n자동 저장 간격(초)을 바꾼다. 0은 끔이다.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "seconds": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seconds"
+        ],
+        "additionalProperties": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "id": {},
+          "bodyBytes": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "seconds": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": true
+      },
+      "_meta": {
+        "description": {
+          "ko": "자동 저장 간격(초)을 바꾼다. 0은 끔이다.",
+          "en": "Set the idle interval in seconds. Zero disables autosave."
+        },
+        "arguments": [
+          {
+            "name": "seconds",
+            "schema": {
+              "type": "integer"
+            },
+            "required": true,
+            "unit": "none",
+            "default": {
+              "kind": "none"
+            }
+          }
+        ],
+        "group": "server/main",
+        "wire": {
+          "cmd": "recovery.setInterval"
+        },
+        "source": "crates/server/src/main.rs",
+        "result": "JSON-header"
+      }
+    },
+    {
+      "name": "projectMergeAssets",
+      "description": "Consolidate duplicate asset references or undo a merge.\n같은 자산을 합치거나 합치기를 취소한다.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "keep": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "id": {},
+          "bodyBytes": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "changed": {
+            "type": "number"
+          },
+          "canUndo": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": true
+      },
+      "_meta": {
+        "description": {
+          "ko": "같은 자산을 합치거나 합치기를 취소한다.",
+          "en": "Consolidate duplicate asset references or undo a merge."
+        },
+        "arguments": [
+          {
+            "name": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "unit": "path",
+            "default": {
+              "kind": "none"
+            }
+          },
+          {
+            "name": "keep",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          },
+          {
+            "name": "undo",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "value",
+              "value": false
+            }
+          }
+        ],
+        "group": "server/main",
+        "wire": {
+          "cmd": "projectMergeAssets"
+        },
+        "source": "crates/server/src/main.rs",
+        "result": "JSON-header"
+      }
+    },
+    {
+      "name": "projectNamedLocations",
+      "description": "Read or change this computer's project location bindings.\n이 컴퓨터의 프로젝트별 위치를 설정한다.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "folder": {
+            "type": "string"
+          },
+          "remove": {
+            "type": "boolean"
+          },
+          "file": {
+            "type": "string"
+          },
+          "backgroundVerify": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "id": {},
+          "bodyBytes": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "settings": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "missing": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {}
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "candidates": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {}
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": true
+      },
+      "_meta": {
+        "description": {
+          "ko": "이 컴퓨터의 프로젝트별 위치를 설정한다.",
+          "en": "Read or change this computer's project location bindings."
+        },
+        "arguments": [
+          {
+            "name": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "unit": "path",
+            "default": {
+              "kind": "none"
+            }
+          },
+          {
+            "name": "name",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          },
+          {
+            "name": "folder",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          },
+          {
+            "name": "remove",
+            "schema": {
+              "type": "boolean"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          },
+          {
+            "name": "file",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          },
+          {
+            "name": "backgroundVerify",
+            "schema": {
+              "type": "boolean"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          }
+        ],
+        "group": "server/main",
+        "wire": {
+          "cmd": "projectNamedLocations"
+        },
+        "source": "crates/server/src/main.rs",
+        "result": "JSON-header"
+      }
+    },
+    {
+      "name": "projectAssetTrashCheck",
+      "description": "Guard a native trash operation.\n휴지통 이동 전에 참조를 확인한다.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          },
+          "release": {
+            "type": "string"
+          }
+        },
+        "required": [],
+        "additionalProperties": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "id": {},
+          "bodyBytes": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "lease": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": true
+      },
+      "_meta": {
+        "description": {
+          "ko": "휴지통 이동 전에 참조를 확인한다.",
+          "en": "Guard a native trash operation."
+        },
+        "arguments": [
+          {
+            "name": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          },
+          {
+            "name": "file",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          },
+          {
+            "name": "release",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          }
+        ],
+        "group": "server/main",
+        "wire": {
+          "cmd": "projectAssetTrashCheck"
+        },
+        "source": "crates/server/src/main.rs",
+        "result": "JSON-header"
+      }
+    },
+    {
+      "name": "projectAssets",
+      "description": "Read project assets and their uses.\n프로젝트 자산과 쓰인 곳을 읽는다.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "verify": {
+            "type": "boolean",
+            "default": true
+          },
+          "pages": {
+            "type": "boolean",
+            "default": true
+          },
+          "detail": {
+            "type": "string"
+          },
+          "backgroundStatus": {
+            "type": "boolean"
+          },
+          "verifyOnOpen": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "id": {},
+          "bodyBytes": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "inventory": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "canUndo": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "verification": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": true
+      },
+      "_meta": {
+        "description": {
+          "ko": "프로젝트 자산과 쓰인 곳을 읽는다.",
+          "en": "Read project assets and their uses."
+        },
+        "arguments": [
+          {
+            "name": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "unit": "path",
+            "default": {
+              "kind": "none"
+            }
+          },
+          {
+            "name": "verify",
+            "schema": {
+              "type": "boolean",
+              "default": true
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "value",
+              "value": true
+            }
+          },
+          {
+            "name": "pages",
+            "schema": {
+              "type": "boolean",
+              "default": true
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "value",
+              "value": true
+            }
+          },
+          {
+            "name": "detail",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          },
+          {
+            "name": "backgroundStatus",
+            "schema": {
+              "type": "boolean"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          },
+          {
+            "name": "verifyOnOpen",
+            "schema": {
+              "type": "boolean"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          }
+        ],
+        "group": "server/main",
+        "wire": {
+          "cmd": "projectAssets"
         },
         "source": "crates/server/src/main.rs",
         "result": "JSON-header"
@@ -52609,10 +53918,12 @@
     },
     {
       "name": "save",
-      "description": "Save the open Folio document.\n열린 Folio 문서를 저장한다.",
+      "description": "Save the open document. To confirm replacement, pass the reported diskHash as expectedHash (null for a missing file).\n열린 문서를 저장한다. 바깥 변경을 확인한 뒤 덮어쓰려면 diskHash를 expectedHash로 넘긴다(파일이 없으면 null).",
       "inputSchema": {
         "type": "object",
-        "properties": {},
+        "properties": {
+          "expectedHash": {}
+        },
         "required": [],
         "additionalProperties": true
       },
@@ -52646,16 +53957,68 @@
           },
           "ms": {
             "type": "number"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "current": {
+            "type": "boolean"
+          },
+          "code": {
+            "type": "string"
+          },
+          "expectedHash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "diskHash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "diskBytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suggestedPath": {
+            "type": "string"
           }
         },
         "additionalProperties": true
       },
       "_meta": {
         "description": {
-          "ko": "열린 Folio 문서를 저장한다.",
-          "en": "Save the open Folio document."
+          "ko": "열린 문서를 저장한다. 바깥 변경을 확인한 뒤 덮어쓰려면 diskHash를 expectedHash로 넘긴다(파일이 없으면 null).",
+          "en": "Save the open document. To confirm replacement, pass the reported diskHash as expectedHash (null for a missing file)."
         },
-        "arguments": [],
+        "arguments": [
+          {
+            "name": "expectedHash",
+            "schema": {},
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          }
+        ],
         "group": "server/main",
         "wire": {
           "cmd": "save"
@@ -52672,7 +54035,8 @@
         "properties": {
           "path": {
             "type": "string"
-          }
+          },
+          "expectedHash": {}
         },
         "required": [
           "path"
@@ -52709,6 +54073,48 @@
           },
           "ms": {
             "type": "number"
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "current": {
+            "type": "boolean"
+          },
+          "code": {
+            "type": "string"
+          },
+          "expectedHash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "diskHash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "diskBytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suggestedPath": {
+            "type": "string"
           }
         },
         "additionalProperties": true
@@ -52728,6 +54134,15 @@
             "unit": "path",
             "default": {
               "kind": "none"
+            }
+          },
+          {
+            "name": "expectedHash",
+            "schema": {},
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
             }
           }
         ],
@@ -53620,6 +55035,9 @@
           },
           "previous": {
             "type": "object"
+          },
+          "editable": {
+            "type": "boolean"
           }
         },
         "additionalProperties": true
@@ -53633,6 +55051,169 @@
         "group": "server/main",
         "wire": {
           "cmd": "lockOverride"
+        },
+        "source": "crates/server/src/main.rs",
+        "result": "JSON-header"
+      }
+    },
+    {
+      "name": "documentDiskState",
+      "description": "Compare the open document with its current disk content.\n열린 문서 파일의 바깥 변경을 확인한다.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "light": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [],
+        "additionalProperties": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "id": {},
+          "bodyBytes": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "change": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deferred": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": true
+      },
+      "_meta": {
+        "description": {
+          "ko": "열린 문서 파일의 바깥 변경을 확인한다.",
+          "en": "Compare the open document with its current disk content."
+        },
+        "arguments": [
+          {
+            "name": "light",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "value",
+              "value": false
+            }
+          }
+        ],
+        "group": "server/main",
+        "wire": {
+          "cmd": "documentDiskState"
+        },
+        "source": "crates/server/src/main.rs",
+        "result": "JSON-header"
+      }
+    },
+    {
+      "name": "collab.document.resolveExternal",
+      "description": "Resolve an external revision of the shared document.\n협업 문서의 외부 변경을 처리한다.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "choice": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "choice",
+          "version"
+        ],
+        "additionalProperties": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "id": {},
+          "bodyBytes": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "result": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": true
+      },
+      "_meta": {
+        "description": {
+          "ko": "협업 문서의 외부 변경을 처리한다.",
+          "en": "Resolve an external revision of the shared document."
+        },
+        "arguments": [
+          {
+            "name": "choice",
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "unit": "none",
+            "default": {
+              "kind": "none"
+            }
+          },
+          {
+            "name": "version",
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "unit": "none",
+            "default": {
+              "kind": "none"
+            }
+          },
+          {
+            "name": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          }
+        ],
+        "group": "server/main",
+        "wire": {
+          "cmd": "collab.document.resolveExternal"
         },
         "source": "crates/server/src/main.rs",
         "result": "JSON-header"
@@ -53924,6 +55505,1543 @@
           "cmd": "pdfPresets"
         },
         "source": "crates/server/src/pdf_presets.rs",
+        "result": "JSON-header"
+      }
+    },
+    {
+      "name": "history.list",
+      "description": "List document versions by author, date, kind, assignment or page.\n조건에 맞는 문서 버전 목록을 읽는다.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "page": {
+            "type": "string"
+          },
+          "assignment": {
+            "type": "string"
+          },
+          "from": {
+            "type": "integer"
+          },
+          "to": {
+            "type": "integer"
+          }
+        },
+        "required": [],
+        "additionalProperties": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "id": {},
+          "bodyBytes": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "versions": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        "additionalProperties": true
+      },
+      "_meta": {
+        "description": {
+          "ko": "조건에 맞는 문서 버전 목록을 읽는다.",
+          "en": "List document versions by author, date, kind, assignment or page."
+        },
+        "arguments": [
+          {
+            "name": "kind",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          },
+          {
+            "name": "author",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          },
+          {
+            "name": "page",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          },
+          {
+            "name": "assignment",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          },
+          {
+            "name": "from",
+            "schema": {
+              "type": "integer"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          },
+          {
+            "name": "to",
+            "schema": {
+              "type": "integer"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          }
+        ],
+        "group": "server/version_history",
+        "wire": {
+          "cmd": "history.list"
+        },
+        "source": "crates/server/src/version_history.rs",
+        "result": "JSON-header"
+      }
+    },
+    {
+      "name": "history.get",
+      "description": "Read version metadata and package part digests.\n버전의 정보와 항목 해시를 읽는다.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "additionalProperties": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "id": {},
+          "bodyBytes": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "parts": {
+            "type": "object"
+          },
+          "info": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": true
+      },
+      "_meta": {
+        "description": {
+          "ko": "버전의 정보와 항목 해시를 읽는다.",
+          "en": "Read version metadata and package part digests."
+        },
+        "arguments": [
+          {
+            "name": "version",
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "unit": "none",
+            "default": {
+              "kind": "none"
+            }
+          }
+        ],
+        "group": "server/version_history",
+        "wire": {
+          "cmd": "history.get"
+        },
+        "source": "crates/server/src/version_history.rs",
+        "result": "JSON-header"
+      }
+    },
+    {
+      "name": "history.objectHistory",
+      "description": "Read version and detail entries for an object.\n개체의 버전과 세부 변경을 읽는다.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "object": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "object"
+        ],
+        "additionalProperties": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "id": {},
+          "bodyBytes": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "entries": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        "additionalProperties": true
+      },
+      "_meta": {
+        "description": {
+          "ko": "개체의 버전과 세부 변경을 읽는다.",
+          "en": "Read version and detail entries for an object."
+        },
+        "arguments": [
+          {
+            "name": "object",
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "unit": "none",
+            "default": {
+              "kind": "none"
+            }
+          }
+        ],
+        "group": "server/version_history",
+        "wire": {
+          "cmd": "history.objectHistory"
+        },
+        "source": "crates/server/src/version_history.rs",
+        "result": "JSON-header"
+      }
+    },
+    {
+      "name": "history.pageHistory",
+      "description": "Read version and detail entries for a page.\n페이지의 버전과 세부 변경을 읽는다.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "page"
+        ],
+        "additionalProperties": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "id": {},
+          "bodyBytes": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "entries": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        "additionalProperties": true
+      },
+      "_meta": {
+        "description": {
+          "ko": "페이지의 버전과 세부 변경을 읽는다.",
+          "en": "Read version and detail entries for a page."
+        },
+        "arguments": [
+          {
+            "name": "page",
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "unit": "none",
+            "default": {
+              "kind": "none"
+            }
+          }
+        ],
+        "group": "server/version_history",
+        "wire": {
+          "cmd": "history.pageHistory"
+        },
+        "source": "crates/server/src/version_history.rs",
+        "result": "JSON-header"
+      }
+    },
+    {
+      "name": "history.compare",
+      "description": "Compare two versions or compare a version with the working document.\n두 버전 또는 현재 문서와의 차이를 읽는다.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "before": {
+            "type": "string"
+          },
+          "after": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "before"
+        ],
+        "additionalProperties": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "id": {},
+          "bodyBytes": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "changes": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        "additionalProperties": true
+      },
+      "_meta": {
+        "description": {
+          "ko": "두 버전 또는 현재 문서와의 차이를 읽는다.",
+          "en": "Compare two versions or compare a version with the working document."
+        },
+        "arguments": [
+          {
+            "name": "before",
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "unit": "none",
+            "default": {
+              "kind": "none"
+            }
+          },
+          {
+            "name": "after",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          }
+        ],
+        "group": "server/version_history",
+        "wire": {
+          "cmd": "history.compare"
+        },
+        "source": "crates/server/src/version_history.rs",
+        "result": "JSON-header"
+      }
+    },
+    {
+      "name": "history.activity",
+      "description": "Read project activity and missing records.\n협업 공간의 활동과 누락된 기록을 읽는다.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "space": {
+            "type": "string"
+          }
+        },
+        "required": [],
+        "additionalProperties": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "id": {},
+          "bodyBytes": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "records": {
+            "type": "array",
+            "items": {}
+          },
+          "missing": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        "additionalProperties": true
+      },
+      "_meta": {
+        "description": {
+          "ko": "협업 공간의 활동과 누락된 기록을 읽는다.",
+          "en": "Read project activity and missing records."
+        },
+        "arguments": [
+          {
+            "name": "space",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          }
+        ],
+        "group": "server/version_history",
+        "wire": {
+          "cmd": "history.activity"
+        },
+        "source": "crates/server/src/version_history.rs",
+        "result": "JSON-header"
+      }
+    },
+    {
+      "name": "history.cleanup",
+      "description": "Preview or apply history retention.\n버전 기록의 정리 대상을 조회하거나 정리한다.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "execute": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [],
+        "additionalProperties": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "id": {},
+          "bodyBytes": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "retired": {
+            "type": "array",
+            "items": {}
+          },
+          "removed": {
+            "type": "integer"
+          },
+          "bytes": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": true
+      },
+      "_meta": {
+        "description": {
+          "ko": "버전 기록의 정리 대상을 조회하거나 정리한다.",
+          "en": "Preview or apply history retention."
+        },
+        "arguments": [
+          {
+            "name": "execute",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "value",
+              "value": false
+            }
+          }
+        ],
+        "group": "server/version_history",
+        "wire": {
+          "cmd": "history.cleanup"
+        },
+        "source": "crates/server/src/version_history.rs",
+        "result": "JSON-header"
+      }
+    },
+    {
+      "name": "history.verify",
+      "description": "Check history and optionally recover from milestone backups.\n버전 기록을 검사하고 요청하면 백업에서 복구한다.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "repair": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [],
+        "additionalProperties": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "id": {},
+          "bodyBytes": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "objects": {
+            "type": "integer"
+          },
+          "versions": {
+            "type": "integer"
+          },
+          "damaged": {
+            "type": "array",
+            "items": {}
+          },
+          "incomplete": {
+            "type": "array",
+            "items": {}
+          },
+          "issues": {
+            "type": "array",
+            "items": {}
+          }
+        },
+        "additionalProperties": true
+      },
+      "_meta": {
+        "description": {
+          "ko": "버전 기록을 검사하고 요청하면 백업에서 복구한다.",
+          "en": "Check history and optionally recover from milestone backups."
+        },
+        "arguments": [
+          {
+            "name": "repair",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "value",
+              "value": false
+            }
+          }
+        ],
+        "group": "server/version_history",
+        "wire": {
+          "cmd": "history.verify"
+        },
+        "source": "crates/server/src/version_history.rs",
+        "result": "JSON-header"
+      }
+    },
+    {
+      "name": "history.preview",
+      "description": "Open a version for read-only rendering.\n버전을 읽기 전용으로 연다.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "additionalProperties": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "id": {},
+          "bodyBytes": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "previewSession": {
+            "type": "string"
+          },
+          "pages": {
+            "type": "integer"
+          },
+          "readOnly": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": true
+      },
+      "_meta": {
+        "description": {
+          "ko": "버전을 읽기 전용으로 연다.",
+          "en": "Open a version for read-only rendering."
+        },
+        "arguments": [
+          {
+            "name": "version",
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "unit": "none",
+            "default": {
+              "kind": "none"
+            }
+          }
+        ],
+        "group": "server/version_history",
+        "wire": {
+          "cmd": "history.preview"
+        },
+        "source": "crates/server/src/version_history.rs",
+        "result": "JSON-header"
+      }
+    },
+    {
+      "name": "history.closePreview",
+      "description": "Close a version preview.\n버전 미리보기를 닫는다.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "previewSession": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "previewSession"
+        ],
+        "additionalProperties": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "id": {},
+          "bodyBytes": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      },
+      "_meta": {
+        "description": {
+          "ko": "버전 미리보기를 닫는다.",
+          "en": "Close a version preview."
+        },
+        "arguments": [
+          {
+            "name": "previewSession",
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "unit": "none",
+            "default": {
+              "kind": "none"
+            }
+          }
+        ],
+        "group": "server/version_history",
+        "wire": {
+          "cmd": "history.closePreview"
+        },
+        "source": "crates/server/src/version_history.rs",
+        "result": "JSON-header"
+      }
+    },
+    {
+      "name": "history.name",
+      "description": "Create a named version with an optional note.\n버전에 이름과 메모를 붙인다.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "id": {},
+          "bodyBytes": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      },
+      "_meta": {
+        "description": {
+          "ko": "버전에 이름과 메모를 붙인다.",
+          "en": "Create a named version with an optional note."
+        },
+        "arguments": [
+          {
+            "name": "version",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          },
+          {
+            "name": "name",
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "unit": "none",
+            "default": {
+              "kind": "none"
+            }
+          },
+          {
+            "name": "note",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          }
+        ],
+        "group": "server/version_history",
+        "wire": {
+          "cmd": "history.name"
+        },
+        "source": "crates/server/src/version_history.rs",
+        "result": "JSON-header"
+      }
+    },
+    {
+      "name": "history.restore",
+      "description": "Restore a document or selection to a version or detailed change.\n문서 또는 선택 범위를 버전이나 세부 변경 시점으로 복원한다.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "change": {
+            "type": "string"
+          },
+          "side": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "pages": {
+            "type": "array",
+            "items": {}
+          },
+          "objects": {
+            "type": "array",
+            "items": {}
+          },
+          "assignment": {
+            "type": "string"
+          },
+          "story": {
+            "type": "string"
+          },
+          "confirmLocked": {
+            "type": "boolean",
+            "default": false
+          },
+          "missingPages": {
+            "type": "string"
+          }
+        },
+        "required": [],
+        "additionalProperties": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "id": {},
+          "bodyBytes": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "before": {
+            "type": "string"
+          },
+          "after": {
+            "type": "string"
+          },
+          "changed": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": true
+      },
+      "_meta": {
+        "description": {
+          "ko": "문서 또는 선택 범위를 버전이나 세부 변경 시점으로 복원한다.",
+          "en": "Restore a document or selection to a version or detailed change."
+        },
+        "arguments": [
+          {
+            "name": "version",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          },
+          {
+            "name": "change",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          },
+          {
+            "name": "side",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          },
+          {
+            "name": "scope",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          },
+          {
+            "name": "pages",
+            "schema": {
+              "type": "array",
+              "items": {}
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          },
+          {
+            "name": "objects",
+            "schema": {
+              "type": "array",
+              "items": {}
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          },
+          {
+            "name": "assignment",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          },
+          {
+            "name": "story",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          },
+          {
+            "name": "confirmLocked",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "value",
+              "value": false
+            }
+          },
+          {
+            "name": "missingPages",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          }
+        ],
+        "group": "server/version_history",
+        "wire": {
+          "cmd": "history.restore"
+        },
+        "source": "crates/server/src/version_history.rs",
+        "result": "JSON-header"
+      }
+    },
+    {
+      "name": "history.release",
+      "description": "Create a release and record its output hashes.\n출고 파일과 해시를 버전에 기록한다.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "output": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "dir": {
+            "type": "string"
+          },
+          "preset": {
+            "type": "string"
+          },
+          "pages": {},
+          "links": {
+            "type": "boolean"
+          },
+          "fonts": {
+            "type": "boolean"
+          },
+          "pdf": {
+            "type": "boolean"
+          },
+          "settings": {
+            "type": "object"
+          },
+          "export": {
+            "type": "object"
+          }
+        },
+        "required": [],
+        "additionalProperties": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "id": {},
+          "bodyBytes": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "result": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": true
+      },
+      "_meta": {
+        "description": {
+          "ko": "출고 파일과 해시를 버전에 기록한다.",
+          "en": "Create a release and record its output hashes."
+        },
+        "arguments": [
+          {
+            "name": "name",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          },
+          {
+            "name": "note",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          },
+          {
+            "name": "output",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          },
+          {
+            "name": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          },
+          {
+            "name": "dir",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          },
+          {
+            "name": "preset",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          },
+          {
+            "name": "pages",
+            "schema": {},
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          },
+          {
+            "name": "links",
+            "schema": {
+              "type": "boolean"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          },
+          {
+            "name": "fonts",
+            "schema": {
+              "type": "boolean"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          },
+          {
+            "name": "pdf",
+            "schema": {
+              "type": "boolean"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          },
+          {
+            "name": "settings",
+            "schema": {
+              "type": "object"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          },
+          {
+            "name": "export",
+            "schema": {
+              "type": "object"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          }
+        ],
+        "group": "server/version_history",
+        "wire": {
+          "cmd": "history.release"
+        },
+        "source": "crates/server/src/version_history.rs",
+        "result": "JSON-header"
+      }
+    },
+    {
+      "name": "history.saveAsCopy",
+      "description": "Save a version as a new document in the project.\n버전을 새 프로젝트 문서로 저장한다.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "additionalProperties": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "id": {},
+          "bodyBytes": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "document": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      },
+      "_meta": {
+        "description": {
+          "ko": "버전을 새 프로젝트 문서로 저장한다.",
+          "en": "Save a version as a new document in the project."
+        },
+        "arguments": [
+          {
+            "name": "version",
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "unit": "none",
+            "default": {
+              "kind": "none"
+            }
+          },
+          {
+            "name": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          }
+        ],
+        "group": "server/version_history",
+        "wire": {
+          "cmd": "history.saveAsCopy"
+        },
+        "source": "crates/server/src/version_history.rs",
+        "result": "JSON-header"
+      }
+    },
+    {
+      "name": "history.exportActivity",
+      "description": "Export a collaboration activity report.\n협업 활동 보고서를 파일로 내보낸다.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "space": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "id": {},
+          "bodyBytes": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "records": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": true
+      },
+      "_meta": {
+        "description": {
+          "ko": "협업 활동 보고서를 파일로 내보낸다.",
+          "en": "Export a collaboration activity report."
+        },
+        "arguments": [
+          {
+            "name": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "unit": "none",
+            "default": {
+              "kind": "none"
+            }
+          },
+          {
+            "name": "space",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          }
+        ],
+        "group": "server/version_history",
+        "wire": {
+          "cmd": "history.exportActivity"
+        },
+        "source": "crates/server/src/version_history.rs",
+        "result": "JSON-header"
+      }
+    },
+    {
+      "name": "history.recoverAssets",
+      "description": "Recover archived assets for a version.\n버전에 보관한 자산을 프로젝트에 복구한다.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "additionalProperties": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "id": {},
+          "bodyBytes": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "paths": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": true
+      },
+      "_meta": {
+        "description": {
+          "ko": "버전에 보관한 자산을 프로젝트에 복구한다.",
+          "en": "Recover archived assets for a version."
+        },
+        "arguments": [
+          {
+            "name": "version",
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "unit": "none",
+            "default": {
+              "kind": "none"
+            }
+          }
+        ],
+        "group": "server/version_history",
+        "wire": {
+          "cmd": "history.recoverAssets"
+        },
+        "source": "crates/server/src/version_history.rs",
+        "result": "JSON-header"
+      }
+    },
+    {
+      "name": "history.reexport",
+      "description": "Re-export a release and compare output hashes.\n출고 버전을 다시 내보내고 해시를 비교한다.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "dir": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "additionalProperties": true
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "id": {},
+          "bodyBytes": {
+            "type": "integer"
+          },
+          "error": {
+            "type": "string"
+          },
+          "identical": {
+            "type": "boolean"
+          },
+          "differentFiles": {
+            "type": "array",
+            "items": {}
+          },
+          "reasons": {
+            "type": "array",
+            "items": {}
+          },
+          "hashes": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": true
+      },
+      "_meta": {
+        "description": {
+          "ko": "출고 버전을 다시 내보내고 해시를 비교한다.",
+          "en": "Re-export a release and compare output hashes."
+        },
+        "arguments": [
+          {
+            "name": "version",
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "unit": "none",
+            "default": {
+              "kind": "none"
+            }
+          },
+          {
+            "name": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          },
+          {
+            "name": "dir",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "unit": "none",
+            "default": {
+              "kind": "omitted"
+            }
+          }
+        ],
+        "group": "server/version_history",
+        "wire": {
+          "cmd": "history.reexport"
+        },
+        "source": "crates/server/src/version_history.rs",
         "result": "JSON-header"
       }
     }

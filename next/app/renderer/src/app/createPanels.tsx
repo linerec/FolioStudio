@@ -1,3 +1,7 @@
+import { WorkspaceHistory } from '../features/version-history/WorkspacePanel';
+import { Overview } from '../features/collab/Overview';
+import { ConflictPanel } from '../features/collab/Conflicts';
+import { ProjectAssets } from '../features/projectassets/ProjectAssets';
 import { windowPanel } from '../features/window/panels';
 import { t as tr } from '../i18n';
 import { STYLE_OVERRIDES_KEY } from '../features/view/styleoverrides';
@@ -105,6 +109,9 @@ export function createPanels(context: AppContext, commandsRef: RefObject<Command
     revealText: setTextReveal, loadGlyph: (which, g) => loadGlyphIntoFind(glyphFind, which, g, () => setFindOpen(true)),
   };
   const render = (id: PanelId): React.ReactNode => {
+    if(id==='versionHistory')return <WorkspaceHistory context={context}/>;
+    if(id==='collaboration')return <Overview/>;
+    if(id==='collabConflicts')return <ConflictPanel/>;
     if (id==='notes') return notes.panel;
     if (id==='hyperlinks'||id==='crossReferences') return hyperlinks.panel(id==='crossReferences');
     if (id==='changes') return changes.panel;
@@ -126,6 +133,7 @@ export function createPanels(context: AppContext, commandsRef: RefObject<Command
         return doc && sepSupported ? (
           <SeparationsView report={inks} state={sep} setState={setSep} reading={reading} page={reading?.page ?? doc.pages[current]?.index ?? 0} />
         ) : <p className="p-empty">{doc ? tr('이 엔진에는 분판 미리 보기가 없습니다.') : tr('문서가 열려 있지 않습니다.')}</p>;
+      case 'projectAssets': return project ? <ProjectAssets key={project.info.root} context={context} root={project.info.root} /> : <p className="p-empty">{tr('열린 프로젝트가 없습니다.')}</p>;
       case 'project':
         return project ? (
           <ProjectExplorer

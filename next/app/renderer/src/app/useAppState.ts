@@ -47,6 +47,7 @@ import { userSettings } from '../user-settings';
 
 export function useAppState() {
   const language = useLanguage();
+  const [historyScope,setHistoryScope]=useState<import('../features/version-history/model').Scope>();
   const [realDoc, setDoc] = useState<DocumentSummary | null>(null);
   const pdfComments = usePdfComments(realDoc);
   const dataMerge = useDataMerge(realDoc);
@@ -238,7 +239,7 @@ export function useAppState() {
     void openNewDocument(projectRoot, docpreset).then(({ header }) => { if (!header.ok) flash(String(header.error)); });
   }, [projectRoot, flash]);
   return {
-    language, realDoc, setDoc,
+    language, realDoc, setDoc, historyScope, setHistoryScope,
     pdfComments, dataMerge, status,
     setStatus, stage, setStage,
     error, setError, spreads,

@@ -45,6 +45,22 @@ fn find(text: &[u8], from: usize, pat: &[u8]) -> Option<usize> {
     text[from..].windows(pat.len()).position(|w| w == pat).map(|p| p + from)
 }
 
+/// Whether replacing `r` by `new` leaves one root element: no element in front of the root, and the root's start only replaced together
+/// with the rest of the part or by the same element; no element after the root either.
+pub(crate) fn keeps_root(t: &str, r: &std::ops::Range<usize>, new: &str) -> bool {
+    let element = |s: &str, from: usize| s[from..].match_indices('<').map(|(i, _)| from + i)
+        .find(|&i| s.as_bytes().get(i + 1).is_some_and(|&c| !matches!(c, b'?' | b'!' | b'/')));
+    let Some(root) = element(t, 0) else { return true };
+    if r.start > root {
+        return r.start < t.trim_end().len() || element(new, 0).is_none();
+    }
+    if r.end <= root {
+        return element(new, 0).is_none();
+    }
+    let name = |s: &str, at: usize| s[at + 1..].split(|c: char| c.is_whitespace() || matches!(c, '/' | '>')).next().unwrap_or_default().to_owned();
+    t[r.end..].trim().is_empty() || element(new, 0).is_some_and(|at| name(new, at) == name(t, root))
+}
+
 impl Index {
     pub fn scan(text: &str) -> Result<Index, String> {
         let b = text.as_bytes();
@@ -274,6 +290,20 @@ mod tests {
     use super::*;
 
     const T: &str = r#"<?xml version="1.0"?><a Self="x"><!-- c --><b Self="y" V="1 2"/><?ACE 18?><c><![CDATA[<z>]]></c></a>"#;
+
+    #[test]
+    fn an_edit_stays_inside_the_root_element() {
+        let t = "<?xml version=\"1.0\"?>\n<r a=\"1\"><s/></r>\n";
+        let root = t.find("<r").unwrap();
+        let (decl, end) = (root - 1, t.len() - 1);
+        assert!(!keeps_root(t, &(root..root), "<g/>"), "an element in front of the root");
+        assert!(!keeps_root(t, &(decl..t.find("<s").unwrap() + 4), ""), "the root's start tag removed");
+        assert!(keeps_root(t, &(0..decl), "<?xml version=\"1.0\" standalone=\"yes\"?>"), "the declaration");
+        assert!(keeps_root(t, &(root..end), "<q/>"), "the whole root element");
+        assert!(keeps_root(t, &(root..root + 9), "<r a=\"2\">"), "the same root with other attributes");
+        assert!(keeps_root(t, &(root + 9..root + 9), "<g/>"), "inside the root");
+        assert!(!keeps_root(t, &(end..end), "<g/>") && !keeps_root(t, &(t.len()..t.len()), "<g/>"), "an element after the root");
+    }
 
     #[test]
     fn scans_elements_and_attributes() {

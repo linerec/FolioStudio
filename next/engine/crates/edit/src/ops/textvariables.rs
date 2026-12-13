@@ -162,7 +162,7 @@ pub(super) fn edit(w: &mut Work<'_>, id: &str, rename: Option<&str>, options: &B
     if rename.is_none() || target == successor {
         edits.push((span.clone(), new.trim_start().to_owned()));
     } else {
-        let line = t[..span.start].rfind('\n').unwrap_or(span.start);
+        let line = line_break(&t, span.start);
         edits.push((line..span.end, String::new()));
         match target {
             Some(i) => edits.push((ix.nodes[i].start..ix.nodes[i].start, format!("{}\n{indent}", new.trim_start()))),
@@ -225,6 +225,6 @@ pub(super) fn delete(w: &mut Work<'_>, id: &str) -> Result<(), EditError> {
     let (t, ix) = scan(w)?;
     let v = *variables(&ix, &t).iter().find(|&&i| ix.attr(&t, i, "Self") == Some(escape(id).as_str())).ok_or_else(|| EditError::new("notFound", format!("text variable {id}")))?;
     let span = ix.nodes[v].start..ix.nodes[v].end;
-    let line = t[..span.start].rfind('\n').unwrap_or(span.start);
+    let line = line_break(&t, span.start);
     w.splice(DM, vec![(line..span.end, String::new())])
 }
